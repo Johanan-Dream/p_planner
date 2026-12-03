@@ -2,16 +2,35 @@ import { CheckTravelOfficialResponse } from "@workspace/api-zod";
 import type { TravelOfficialFact, TravelOfficialResult } from "@workspace/api-zod";
 import { officialSites, officialUrlAllowed, plainText, verifyFact } from "./official-rules.ts";
 import { extractCastleFacts } from "./official-extract.ts";
+import {
+  getCachedOfficial,
+  listFreshOfficialResults,
+  OFFICIAL_TTL,
+  saveCachedOfficial,
+} from "./store.ts";
 
-const MODEL = "gpt-5-mini";
-const TTL = 6 * 3_600_000;
-const cache = new Map<string, { until: number; result?: TravelOfficialResult; error?: string }>();
+const MODEL = "gpt-6-luna";
+const errorCache = new Map<string, { until: number; error: string }>();
 const pending = new Map<string, Promise<TravelOfficialResult>>();
 const latest = new Map<string, TravelOfficialResult>();
+let hydrated = false;
+
+export async function hydrateOfficialCache(): Promise<void> {
+  if (hydrated) return;
+  hydrated = true;
+  try {
+    const fresh = await listFreshOfficialResults();
+    for (const [placeId, value] of fresh.entries()) {
+      latest.set(placeId, value);
+    }
+  } catch {
+    // Non-fatal fallback when DB is unavailable.
+  }
+}
 
 export function cachedOfficial(id: string): TravelOfficialResult | undefined {
   const value = latest.get(id);
-  return value && Date.now() - Date.parse(value.checkedAt) < TTL ? value : undefined;
+  return value && Date.now() - Date.parse(value.checkedAt) < OFFICIAL_TTL ? value : undefined;
 }
 export function attachOfficial<T extends { id: string }>(place: T) {
   const result = cachedOfficial(place.id);
@@ -47,12 +66,13 @@ const factSchema = {
   required: ["field", "status", "text", "scope", "sourceUrl", "quote", "appliesToDates", "openTime", "closeTime", "time", "deadlineDate", "closedDates", "reservationStatus"],
 };
 
-async function performSearch(placeId: string, dates: string[]): Promise<TravelOfficialResult> {
-  if (!process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY 없음 · 공식 검색 미연동");
+async function performSearch(placeId: string, dates: string[], apiKey = process.env.OPENAI_API_KEY): Promise<TravelOfficialResult> {
+  const resolvedKey = apiKey?.trim();
+  if (!resolvedKey) throw new Error("OPENAI_API_KEY 없음 · 공식 검색 미연동");
   const site = officialSites[placeId];
   const r = await fetch("https://api.openai.com/v1/responses", {
     method: "POST", signal: AbortSignal.timeout(100_000),
-    headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${resolvedKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: MODEL, store: false, max_output_tokens: 8192, reasoning: { effort: "low" },
       tools: [{ type: "web_search", filters: { allowed_domains: [site.domain] }, search_context_size: "medium" }],
@@ -143,22 +163,29 @@ async function performSearch(placeId: string, dates: string[]): Promise<TravelOf
   return CheckTravelOfficialResponse.parse(result);
 }
 
-export async function checkOfficial(placeId: string, dates: string[]): Promise<TravelOfficialResult> {
-  for (const [id, entry] of cache) if (entry.until <= Date.now()) cache.delete(id);
-  const key = `${placeId}:${dates.join(",")}`, stored = cache.get(key);
-  if (stored && stored.until > Date.now()) {
-    if (stored.result) return { ...stored.result, cached: true };
-    throw new Error(stored.error);
+export async function checkOfficial(placeId: string, dates: string[], apiKey = process.env.OPENAI_API_KEY): Promise<TravelOfficialResult> {
+  const now = Date.now();
+  for (const [id, entry] of errorCache) if (entry.until <= now) errorCache.delete(id);
+  const key = `${placeId}:${dates.join(",")}`;
+  const recentErr = errorCache.get(key);
+  if (recentErr && recentErr.until > now) throw new Error(recentErr.error);
+
+  const dbCached = await getCachedOfficial(key);
+  if (dbCached) {
+    latest.set(placeId, dbCached);
+    return dbCached;
   }
+
   if (pending.has(key)) return pending.get(key)!;
-  const job = performSearch(placeId, dates).then(result => {
-    cache.set(key, { until: Date.now() + TTL, result }); latest.set(placeId, result);
+  const job = performSearch(placeId, dates, apiKey).then(async result => {
+    latest.set(placeId, result);
+    await saveCachedOfficial(key, placeId, dates, result).catch(() => {});
     return result;
   }).catch((error: unknown) => {
     let message = error instanceof Error ? error.message : "공식 검색 오류";
-    for (const secret of [process.env.OPENAI_API_KEY, process.env.GOOGLE_MAP_KEY]) if (secret) message = message.replaceAll(secret, "[비공개]");
+    for (const secret of [apiKey, process.env.OPENAI_API_KEY, process.env.GOOGLE_MAP_KEY]) if (secret) message = message.replaceAll(secret, "[비공개]");
     message = message.slice(0, 200);
-    cache.set(key, { until: Date.now() + 60_000, error: message });
+    errorCache.set(key, { until: Date.now() + 60_000, error: message });
     throw new Error(message);
   });
   // Use the original operation's safe message; no raw provider response is logged.

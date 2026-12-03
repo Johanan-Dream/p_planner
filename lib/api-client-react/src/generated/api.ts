@@ -27,11 +27,15 @@ import type {
 import type {
   GetTravelMapParams,
   HealthStatus,
+  SearchTravelPlacesParams,
   TravelCatalog,
+  TravelCustomPlaceInput,
   TravelError,
   TravelInput,
   TravelOfficialRequest,
   TravelOfficialResult,
+  TravelPlace,
+  TravelPlaceSearchResponse,
   TravelPlan,
   TravelRequest,
   TravelRequestResult
@@ -234,6 +238,269 @@ export function useGetTravelCatalog<TData = Awaited<ReturnType<typeof getTravelC
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetTravelCatalogQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSearchTravelPlacesUrl = (params: SearchTravelPlacesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/travel/places/search?${stringifiedParams}` : `/api/travel/places/search`
+}
+
+export const searchTravelPlaces = async (params: SearchTravelPlacesParams, options?: Parameters<typeof customFetch>[1]): Promise<TravelPlaceSearchResponse> => {
+
+  return customFetch<TravelPlaceSearchResponse>(getSearchTravelPlacesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchTravelPlacesQueryKey = (params?: SearchTravelPlacesParams,) => {
+    return [
+    `/api/travel/places/search`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchTravelPlacesQueryOptions = <TData = Awaited<ReturnType<typeof searchTravelPlaces>>, TError = ErrorType<TravelError>>(params: SearchTravelPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchTravelPlaces>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchTravelPlacesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchTravelPlaces>>> = ({ signal }) => searchTravelPlaces(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchTravelPlaces>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SearchTravelPlacesQueryResult = NonNullable<Awaited<ReturnType<typeof searchTravelPlaces>>>
+export type SearchTravelPlacesQueryError = ErrorType<TravelError>
+
+
+export function useSearchTravelPlaces<TData = Awaited<ReturnType<typeof searchTravelPlaces>>, TError = ErrorType<TravelError>>(
+ params: SearchTravelPlacesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchTravelPlaces>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchTravelPlaces>>,
+          TError,
+          Awaited<ReturnType<typeof searchTravelPlaces>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSearchTravelPlaces<TData = Awaited<ReturnType<typeof searchTravelPlaces>>, TError = ErrorType<TravelError>>(
+ params: SearchTravelPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchTravelPlaces>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchTravelPlaces>>,
+          TError,
+          Awaited<ReturnType<typeof searchTravelPlaces>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSearchTravelPlaces<TData = Awaited<ReturnType<typeof searchTravelPlaces>>, TError = ErrorType<TravelError>>(
+ params: SearchTravelPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchTravelPlaces>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSearchTravelPlaces<TData = Awaited<ReturnType<typeof searchTravelPlaces>>, TError = ErrorType<TravelError>>(
+ params: SearchTravelPlacesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchTravelPlaces>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSearchTravelPlacesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAddCustomTravelPlaceUrl = () => {
+
+
+
+
+  return `/api/travel/places/custom`
+}
+
+export const addCustomTravelPlace = async (travelCustomPlaceInput: TravelCustomPlaceInput, options?: Parameters<typeof customFetch>[1]): Promise<TravelPlace> => {
+
+  return customFetch<TravelPlace>(getAddCustomTravelPlaceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(travelCustomPlaceInput)
+  }
+);}
+
+
+
+
+
+export const getAddCustomTravelPlaceMutationKey = () => ['addCustomTravelPlace'] as const;
+
+export const getAddCustomTravelPlaceMutationOptions = <TError = ErrorType<TravelError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addCustomTravelPlace>>, TError,AddCustomTravelPlaceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addCustomTravelPlace>>, TError,AddCustomTravelPlaceMutationVariables, TContext> => {
+
+const mutationKey = getAddCustomTravelPlaceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addCustomTravelPlace>>, AddCustomTravelPlaceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  addCustomTravelPlace(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddCustomTravelPlaceMutationResult = NonNullable<Awaited<ReturnType<typeof addCustomTravelPlace>>>
+    export type AddCustomTravelPlaceMutationBody = BodyType<TravelCustomPlaceInput>
+    export type AddCustomTravelPlaceMutationError = ErrorType<TravelError>
+    export type AddCustomTravelPlaceMutationVariables = {data: BodyType<TravelCustomPlaceInput>}
+
+    export const useAddCustomTravelPlace = <TError = ErrorType<TravelError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addCustomTravelPlace>>, TError,AddCustomTravelPlaceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addCustomTravelPlace>>,
+        TError,
+        AddCustomTravelPlaceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddCustomTravelPlaceMutationOptions(options), queryClient);
+    }
+
+export const getGetTravelPlaceDetailUrl = (id: string,) => {
+
+
+
+
+  return `/api/travel/places/${id}`
+}
+
+export const getTravelPlaceDetail = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TravelPlace> => {
+
+  return customFetch<TravelPlace>(getGetTravelPlaceDetailUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTravelPlaceDetailQueryKey = (id: string,) => {
+    return [
+    `/api/travel/places/${id}`
+    ] as const;
+    }
+
+
+export const getGetTravelPlaceDetailQueryOptions = <TData = Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError = ErrorType<TravelError>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTravelPlaceDetailQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTravelPlaceDetail>>> = ({ signal }) => getTravelPlaceDetail(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTravelPlaceDetailQueryResult = NonNullable<Awaited<ReturnType<typeof getTravelPlaceDetail>>>
+export type GetTravelPlaceDetailQueryError = ErrorType<TravelError>
+
+
+export function useGetTravelPlaceDetail<TData = Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError = ErrorType<TravelError>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTravelPlaceDetail>>,
+          TError,
+          Awaited<ReturnType<typeof getTravelPlaceDetail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTravelPlaceDetail<TData = Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError = ErrorType<TravelError>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTravelPlaceDetail>>,
+          TError,
+          Awaited<ReturnType<typeof getTravelPlaceDetail>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTravelPlaceDetail<TData = Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError = ErrorType<TravelError>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTravelPlaceDetail<TData = Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError = ErrorType<TravelError>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTravelPlaceDetail>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTravelPlaceDetailQueryOptions(id,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

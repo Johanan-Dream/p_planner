@@ -17,6 +17,10 @@ export interface TravelInput {
   spontaneity: number;
   selectedIds: string[];
   requiredIds: string[];
+  includeRecommendations?: boolean;
+  excludedIds?: string[];
+  /** @maxLength 400 */
+  tripNote?: string;
   activityStart?: string;
   activityEnd?: string;
   preferences?: TravelInputPreferences;

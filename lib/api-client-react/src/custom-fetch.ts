@@ -10,6 +10,37 @@ export type AuthTokenGetter = () => Promise<string | null> | string | null;
 
 const NO_BODY_STATUS = new Set([204, 205, 304]);
 const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
+export const AI_SETTINGS_STORAGE = "pplan-ai-settings-v1";
+export const OPENAI_KEY_STORAGE = "pplan-openai-api-key";
+
+type StoredAiSettings = {
+  provider?: "openai" | "gemini" | "anthropic";
+  keys?: Partial<Record<"openai" | "gemini" | "anthropic", string>>;
+  models?: Partial<Record<"openai" | "gemini" | "anthropic", string>>;
+  effort?: "low" | "medium" | "high" | "xhigh";
+};
+
+function readBrowserAiHeaders(): Record<string, string> {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(AI_SETTINGS_STORAGE);
+    if (raw) {
+      const parsed = JSON.parse(raw) as StoredAiSettings;
+      const provider = parsed.provider ?? "openai";
+      const out: Record<string, string> = { "x-ai-provider": provider };
+      const key = parsed.keys?.[provider]?.trim();
+      if (key) out["x-ai-api-key"] = key;
+      const model = parsed.models?.[provider]?.trim();
+      if (model) out["x-ai-model"] = model;
+      if (parsed.effort) out["x-ai-effort"] = parsed.effort;
+      return out;
+    }
+    const legacyKey = window.localStorage.getItem(OPENAI_KEY_STORAGE)?.trim();
+    return legacyKey ? { "x-ai-provider": "openai", "x-ai-api-key": legacyKey } : {};
+  } catch {
+    return {};
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Module-level configuration
@@ -356,6 +387,13 @@ export async function customFetch<T = unknown>(
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
     }
+  }
+
+  // Attach user-configured AI provider/key/model/effort headers (stored only in browser localStorage)
+  // so users can switch between OpenAI / Gemini / Anthropic or replace expired keys without redeploying.
+  const aiHeaders = readBrowserAiHeaders();
+  for (const [k, v] of Object.entries(aiHeaders)) {
+    if (!headers.has(k)) headers.set(k, v);
   }
 
   const requestInfo = { method, url: resolveUrl(input) };

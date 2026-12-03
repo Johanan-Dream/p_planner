@@ -1,16 +1,25 @@
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
 
 const { Pool } = pg;
 
-if (!process.env.DATABASE_URL) {
-  throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
-  );
-}
+const connectionString =
+  process.env.DATABASE_URL_POOLED ??
+  process.env.DATABASE_URL ??
+  process.env.POSTGRES_URL;
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-export const db = drizzle(pool, { schema });
+export const isDbConfigured = Boolean(connectionString);
+export const pool = connectionString
+  ? new Pool({
+      connectionString,
+      max: process.env.VERCEL ? 5 : 10,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+    })
+  : null;
+export const db: NodePgDatabase<typeof schema> | null = pool
+  ? drizzle(pool, { schema })
+  : null;
 
 export * from "./schema";

@@ -1,3 +1,38 @@
 <svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="180" height="180" rx="36" fill="#FF3C00"/>
+  <defs>
+    <linearGradient id="pplan-bg" x1="16" y1="12" x2="168" y2="172" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172347" />
+      <stop offset="55%" stop-color="#2D50E8" />
+      <stop offset="100%" stop-color="#4F7DFF" />
+    </linearGradient>
+    <radialGradient id="pplan-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(46 36) rotate(45) scale(110)">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="pplan-star" x1="120" y1="22" x2="154" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF0A8" />
+      <stop offset="100%" stop-color="#FFB020" />
+    </linearGradient>
+    <linearGradient id="pplan-arc" x1="44" y1="146" x2="138" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9CC0FF" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.95" />
+    </linearGradient>
+  </defs>
+
+  <rect width="180" height="180" rx="44" fill="url(#pplan-bg)" />
+  <rect width="180" height="180" rx="44" fill="url(#pplan-glow)" />
+  <rect x="2" y="2" width="176" height="176" rx="42" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2" />
+
+  <!-- Subtle travel route arc -->
+  <path d="M46 144C76 156 112 149 134 128" stroke="url(#pplan-arc)" stroke-width="7.5" stroke-linecap="round" stroke-dasharray="1 13" />
+  <circle cx="136" cy="126" r="6" fill="#FFD166" />
+
+  <!-- Bold geometric 'P' monogram -->
+  <path fill-rule="evenodd" clip-rule="evenodd"
+    d="M52 52C52 45.3726 57.3726 40 64 40H96C120.301 40 138 55.67 138 77.5C138 99.33 120.301 115 96 115H76V132C76 138.627 70.6274 144 64 144C57.3726 144 52 138.627 52 132V52ZM76 62V93H94.5C105.27 93 113 86.284 113 77.5C113 68.716 105.27 62 94.5 62H76Z"
+    fill="#FFFFFF" />
+
+  <!-- AI golden 4-point sparkle -->
+  <path d="M138 20C139.6 34.2 143.8 38.4 158 40C143.8 41.6 139.6 45.8 138 60C136.4 45.8 132.2 41.6 118 40C132.2 38.4 136.4 34.2 138 20Z" fill="url(#pplan-star)" />
+  <circle cx="153" cy="62" r="4" fill="#FFE082" fill-opacity="0.9" />
 </svg>

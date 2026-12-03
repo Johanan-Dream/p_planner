@@ -125,6 +125,10 @@ export interface TravelInput {
   spontaneity: number;
   selectedIds: string[];
   requiredIds: string[];
+  includeRecommendations?: boolean;
+  excludedIds?: string[];
+  /** @maxLength 400 */
+  tripNote?: string;
   activityStart?: string;
   activityEnd?: string;
   preferences?: TravelInputPreferences;
@@ -159,22 +163,51 @@ export interface TravelHours {
   periods?: TravelHoursPeriodsItem[];
 }
 
+export interface TravelReview {
+  text: string;
+  rating?: number;
+  publishTime?: string;
+  author?: string;
+}
+
+export interface TravelSeasonalEvent {
+  title: string;
+  area?: string;
+  timing?: string;
+  tip: string;
+  sourceUrl?: string;
+}
+
+export type TravelPlaceSource = typeof TravelPlaceSource[keyof typeof TravelPlaceSource];
+
+
+export const TravelPlaceSource = {
+  curated: 'curated',
+  search: 'search',
+} as const;
+
 export interface TravelPlace {
   id: string;
   name: string;
+  region?: string;
+  source?: TravelPlaceSource;
   area: string;
   category: string;
   description: string;
+  tags?: string[];
+  defaultStayMinutes?: number;
   googleId?: string;
   lat?: number;
   lng?: number;
   address?: string;
   mapsUrl?: string;
   rating?: number;
+  userRatingCount?: number;
   photoUrl?: string;
   photoAuthors?: string[];
   openingHours?: TravelHours;
   currentHours?: TravelHours;
+  reviews?: TravelReview[];
   checkedAt?: string;
   businessStatus?: string;
   error?: string;
@@ -183,8 +216,86 @@ export interface TravelPlace {
   official?: TravelOfficialResult;
 }
 
+export interface TravelPlaceSearchResult {
+  googleId: string;
+  name: string;
+  address?: string;
+  region: string;
+  area: string;
+  category: string;
+  description: string;
+  lat?: number;
+  lng?: number;
+  rating?: number;
+  userRatingCount?: number;
+  mapsUrl?: string;
+  websiteUrl?: string;
+  businessStatus?: string;
+  openingHours?: TravelHours;
+  currentHours?: TravelHours;
+  photoName?: string;
+  photoAuthors?: string[];
+  existingPlaceId?: string;
+}
+
+export interface TravelPlaceSearchResponse {
+  query: string;
+  region: string;
+  results: TravelPlaceSearchResult[];
+}
+
+export interface TravelCustomPlaceInput {
+  /** @minLength 1 */
+  googleId: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  address?: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  region: string;
+  /**
+     * @minLength 1
+     * @maxLength 60
+     */
+  area: string;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  category: string;
+  /** @maxLength 300 */
+  description: string;
+  lat?: number;
+  lng?: number;
+  rating?: number;
+  userRatingCount?: number;
+  mapsUrl?: string;
+  websiteUrl?: string;
+  businessStatus?: string;
+  openingHours?: TravelHours;
+  currentHours?: TravelHours;
+  photoName?: string;
+  photoAuthors?: string[];
+}
+
+export interface TravelRegion {
+  id: string;
+  name: string;
+  country: string;
+  centerLat: number;
+  centerLng: number;
+  searchRadius: number;
+  sortOrder: number;
+}
+
 export interface TravelCatalog {
   places: TravelPlace[];
+  regions?: TravelRegion[];
   services: TravelService[];
   checkedAt: string;
 }
@@ -202,6 +313,10 @@ export interface TravelLeg {
 export interface TravelVisit {
   place: TravelPlace;
   required: boolean;
+  recommended?: boolean;
+  slotLabel?: string;
+  reason?: string;
+  tips?: string[];
   startTime: string;
   endTime: string;
   stayMinutes: number;
@@ -218,6 +333,8 @@ export type TravelDayMap = {
 export interface TravelDay {
   date: string;
   title: string;
+  summary?: string;
+  seasonalTip?: string;
   visits: TravelVisit[];
   legs: TravelLeg[];
   /** @nullable */
@@ -238,6 +355,9 @@ export interface TravelPlan {
   unscheduled: TravelPlanUnscheduledItem[];
   warnings: string[];
   mode: string;
+  aiGenerated?: boolean;
+  seasonSummary?: string;
+  seasonalEvents?: TravelSeasonalEvent[];
   /** @nullable */
   freePercent: number | null;
   services: TravelService[];
@@ -262,6 +382,15 @@ export interface TravelRequestResult {
 export interface HealthStatus {
   status: string;
 }
+
+export type SearchTravelPlacesParams = {
+  /**
+   * @minLength 1
+   * @maxLength 120
+   */
+  q: string;
+  region?: string;
+};
 
 export type GetTravelMapParams = {
   ids: string;

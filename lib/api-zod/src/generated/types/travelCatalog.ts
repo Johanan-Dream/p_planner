@@ -6,10 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TravelPlace } from './travelPlace';
+import type { TravelRegion } from './travelRegion';
 import type { TravelService } from './travelService';
 
 export interface TravelCatalog {
   places: TravelPlace[];
+  regions?: TravelRegion[];
   services: TravelService[];
   checkedAt: string;
 }

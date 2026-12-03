@@ -7,23 +7,31 @@
  */
 import type { TravelHours } from './travelHours';
 import type { TravelOfficialResult } from './travelOfficialResult';
+import type { TravelPlaceSource } from './travelPlaceSource';
+import type { TravelReview } from './travelReview';
 
 export interface TravelPlace {
   id: string;
   name: string;
+  region?: string;
+  source?: TravelPlaceSource;
   area: string;
   category: string;
   description: string;
+  tags?: string[];
+  defaultStayMinutes?: number;
   googleId?: string;
   lat?: number;
   lng?: number;
   address?: string;
   mapsUrl?: string;
   rating?: number;
+  userRatingCount?: number;
   photoUrl?: string;
   photoAuthors?: string[];
   openingHours?: TravelHours;
   currentHours?: TravelHours;
+  reviews?: TravelReview[];
   checkedAt?: string;
   businessStatus?: string;
   error?: string;
