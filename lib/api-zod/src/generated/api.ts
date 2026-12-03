@@ -56,15 +56,20 @@ export const GetTravelCatalogResponse = zod.object({
   "places": zod.array(zod.object({
   "id": zod.string(),
   "name": zod.string(),
+  "region": zod.string().optional(),
+  "source": zod.enum(['curated', 'search']).optional(),
   "area": zod.string(),
   "category": zod.string(),
   "description": zod.string(),
+  "tags": zod.array(zod.string()).optional(),
+  "defaultStayMinutes": zod.number().int().optional(),
   "googleId": zod.string().optional(),
   "lat": zod.number().optional(),
   "lng": zod.number().optional(),
   "address": zod.string().optional(),
   "mapsUrl": zod.string().optional(),
   "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
   "photoUrl": zod.string().optional(),
   "photoAuthors": zod.array(zod.string()).optional(),
   "openingHours": zod.object({
@@ -117,6 +122,12 @@ export const GetTravelCatalogResponse = zod.object({
 }).optional()
 })).optional()
 }).optional(),
+  "reviews": zod.array(zod.object({
+  "text": zod.string(),
+  "rating": zod.number().optional(),
+  "publishTime": zod.string().optional(),
+  "author": zod.string().optional()
+})).optional(),
   "checkedAt": zod.string().optional(),
   "businessStatus": zod.string().optional(),
   "error": zod.string().optional(),
@@ -165,44 +176,189 @@ export const GetTravelCatalogResponse = zod.object({
 })
 
 
-export const buildTravelPlanBodySpontaneityMin = 0;
-export const buildTravelPlanBodySpontaneityMax = 100;
+export const searchTravelPlacesQueryQMax = 120;
 
 
 
-export const BuildTravelPlanBody = zod.object({
-  "startDate": zod.string(),
-  "endDate": zod.string(),
-  "spontaneity": zod.number().min(buildTravelPlanBodySpontaneityMin).max(buildTravelPlanBodySpontaneityMax),
-  "selectedIds": zod.array(zod.string()),
-  "requiredIds": zod.array(zod.string()),
-  "activityStart": zod.string().optional(),
-  "activityEnd": zod.string().optional(),
-  "preferences": zod.record(zod.string(), zod.object({
-  "date": zod.string().optional(),
-  "time": zod.string().optional(),
-  "stayMinutes": zod.number().optional(),
-  "order": zod.number().optional()
-})).optional()
+export const SearchTravelPlacesQueryParams = zod.object({
+  "q": zod.coerce.string().min(1).max(searchTravelPlacesQueryQMax),
+  "region": zod.coerce.string().optional()
 })
 
-export const BuildTravelPlanResponse = zod.object({
-  "days": zod.array(zod.object({
-  "date": zod.string(),
-  "title": zod.string(),
-  "visits": zod.array(zod.object({
-  "place": zod.object({
-  "id": zod.string(),
+export const SearchTravelPlacesResponse = zod.object({
+  "query": zod.string(),
+  "region": zod.string(),
+  "results": zod.array(zod.object({
+  "googleId": zod.string(),
   "name": zod.string(),
+  "address": zod.string().optional(),
+  "region": zod.string(),
   "area": zod.string(),
   "category": zod.string(),
   "description": zod.string(),
+  "lat": zod.number().optional(),
+  "lng": zod.number().optional(),
+  "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
+  "mapsUrl": zod.string().optional(),
+  "websiteUrl": zod.string().optional(),
+  "businessStatus": zod.string().optional(),
+  "openingHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "currentHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "photoName": zod.string().optional(),
+  "photoAuthors": zod.array(zod.string()).optional(),
+  "existingPlaceId": zod.string().optional()
+}))
+})
+
+
+
+export const addCustomTravelPlaceBodyNameMax = 120;
+
+export const addCustomTravelPlaceBodyRegionMax = 40;
+
+export const addCustomTravelPlaceBodyAreaMax = 60;
+
+export const addCustomTravelPlaceBodyCategoryMax = 40;
+
+export const addCustomTravelPlaceBodyDescriptionMax = 300;
+
+
+
+export const AddCustomTravelPlaceBody = zod.object({
+  "googleId": zod.string().min(1),
+  "name": zod.string().min(1).max(addCustomTravelPlaceBodyNameMax),
+  "address": zod.string().optional(),
+  "region": zod.string().min(1).max(addCustomTravelPlaceBodyRegionMax),
+  "area": zod.string().min(1).max(addCustomTravelPlaceBodyAreaMax),
+  "category": zod.string().min(1).max(addCustomTravelPlaceBodyCategoryMax),
+  "description": zod.string().max(addCustomTravelPlaceBodyDescriptionMax),
+  "lat": zod.number().optional(),
+  "lng": zod.number().optional(),
+  "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
+  "mapsUrl": zod.string().optional(),
+  "websiteUrl": zod.string().optional(),
+  "businessStatus": zod.string().optional(),
+  "openingHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "currentHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "photoName": zod.string().optional(),
+  "photoAuthors": zod.array(zod.string()).optional()
+})
+
+export const AddCustomTravelPlaceResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "region": zod.string().optional(),
+  "source": zod.enum(['curated', 'search']).optional(),
+  "area": zod.string(),
+  "category": zod.string(),
+  "description": zod.string(),
+  "tags": zod.array(zod.string()).optional(),
+  "defaultStayMinutes": zod.number().int().optional(),
   "googleId": zod.string().optional(),
   "lat": zod.number().optional(),
   "lng": zod.number().optional(),
   "address": zod.string().optional(),
   "mapsUrl": zod.string().optional(),
   "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
   "photoUrl": zod.string().optional(),
   "photoAuthors": zod.array(zod.string()).optional(),
   "openingHours": zod.object({
@@ -255,6 +411,281 @@ export const BuildTravelPlanResponse = zod.object({
 }).optional()
 })).optional()
 }).optional(),
+  "reviews": zod.array(zod.object({
+  "text": zod.string(),
+  "rating": zod.number().optional(),
+  "publishTime": zod.string().optional(),
+  "author": zod.string().optional()
+})).optional(),
+  "checkedAt": zod.string().optional(),
+  "businessStatus": zod.string().optional(),
+  "error": zod.string().optional(),
+  "websiteUrl": zod.string().optional(),
+  "officialUrl": zod.string().optional(),
+  "official": zod.object({
+  "placeId": zod.string(),
+  "status": zod.enum(['verified', 'partial', 'unknown']),
+  "checkedAt": zod.string(),
+  "requestedDates": zod.array(zod.string()),
+  "facts": zod.array(zod.object({
+  "field": zod.enum(['openingHours', 'regularClosed', 'temporaryClosed', 'lastAdmission', 'reservation', 'reservationOpen', 'reservationDeadline']),
+  "status": zod.enum(['verified', 'unknown', 'conflict']),
+  "text": zod.string(),
+  "scope": zod.string(),
+  "sourceUrl": zod.string().optional(),
+  "quote": zod.string().optional(),
+  "appliesToDates": zod.array(zod.string()),
+  "openTime": zod.string().optional(),
+  "closeTime": zod.string().optional(),
+  "time": zod.string().optional(),
+  "deadlineDate": zod.string().optional(),
+  "closedDates": zod.array(zod.string()).optional(),
+  "reservationStatus": zod.enum(['required', 'recommended', 'optional', 'unnecessary', 'unknown']).optional()
+})),
+  "sources": zod.array(zod.object({
+  "url": zod.string(),
+  "title": zod.string(),
+  "verified": zod.boolean(),
+  "checkedAt": zod.string()
+})),
+  "warnings": zod.array(zod.string()),
+  "cached": zod.boolean(),
+  "webSearchUsed": zod.boolean(),
+  "model": zod.string(),
+  "officialUrl": zod.string().optional(),
+  "bookingUrl": zod.string().optional()
+}).optional()
+})
+
+
+export const GetTravelPlaceDetailParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GetTravelPlaceDetailResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "region": zod.string().optional(),
+  "source": zod.enum(['curated', 'search']).optional(),
+  "area": zod.string(),
+  "category": zod.string(),
+  "description": zod.string(),
+  "tags": zod.array(zod.string()).optional(),
+  "defaultStayMinutes": zod.number().int().optional(),
+  "googleId": zod.string().optional(),
+  "lat": zod.number().optional(),
+  "lng": zod.number().optional(),
+  "address": zod.string().optional(),
+  "mapsUrl": zod.string().optional(),
+  "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
+  "photoUrl": zod.string().optional(),
+  "photoAuthors": zod.array(zod.string()).optional(),
+  "openingHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "currentHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "reviews": zod.array(zod.object({
+  "text": zod.string(),
+  "rating": zod.number().optional(),
+  "publishTime": zod.string().optional(),
+  "author": zod.string().optional()
+})).optional(),
+  "checkedAt": zod.string().optional(),
+  "businessStatus": zod.string().optional(),
+  "error": zod.string().optional(),
+  "websiteUrl": zod.string().optional(),
+  "officialUrl": zod.string().optional(),
+  "official": zod.object({
+  "placeId": zod.string(),
+  "status": zod.enum(['verified', 'partial', 'unknown']),
+  "checkedAt": zod.string(),
+  "requestedDates": zod.array(zod.string()),
+  "facts": zod.array(zod.object({
+  "field": zod.enum(['openingHours', 'regularClosed', 'temporaryClosed', 'lastAdmission', 'reservation', 'reservationOpen', 'reservationDeadline']),
+  "status": zod.enum(['verified', 'unknown', 'conflict']),
+  "text": zod.string(),
+  "scope": zod.string(),
+  "sourceUrl": zod.string().optional(),
+  "quote": zod.string().optional(),
+  "appliesToDates": zod.array(zod.string()),
+  "openTime": zod.string().optional(),
+  "closeTime": zod.string().optional(),
+  "time": zod.string().optional(),
+  "deadlineDate": zod.string().optional(),
+  "closedDates": zod.array(zod.string()).optional(),
+  "reservationStatus": zod.enum(['required', 'recommended', 'optional', 'unnecessary', 'unknown']).optional()
+})),
+  "sources": zod.array(zod.object({
+  "url": zod.string(),
+  "title": zod.string(),
+  "verified": zod.boolean(),
+  "checkedAt": zod.string()
+})),
+  "warnings": zod.array(zod.string()),
+  "cached": zod.boolean(),
+  "webSearchUsed": zod.boolean(),
+  "model": zod.string(),
+  "officialUrl": zod.string().optional(),
+  "bookingUrl": zod.string().optional()
+}).optional()
+})
+
+
+export const buildTravelPlanBodySpontaneityMin = 0;
+export const buildTravelPlanBodySpontaneityMax = 100;
+
+export const buildTravelPlanBodyTripNoteMax = 400;
+
+
+
+export const BuildTravelPlanBody = zod.object({
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "spontaneity": zod.number().min(buildTravelPlanBodySpontaneityMin).max(buildTravelPlanBodySpontaneityMax),
+  "selectedIds": zod.array(zod.string()),
+  "requiredIds": zod.array(zod.string()),
+  "includeRecommendations": zod.boolean().optional(),
+  "excludedIds": zod.array(zod.string()).optional(),
+  "tripNote": zod.string().max(buildTravelPlanBodyTripNoteMax).optional(),
+  "activityStart": zod.string().optional(),
+  "activityEnd": zod.string().optional(),
+  "preferences": zod.record(zod.string(), zod.object({
+  "date": zod.string().optional(),
+  "time": zod.string().optional(),
+  "stayMinutes": zod.number().optional(),
+  "order": zod.number().optional()
+})).optional()
+})
+
+export const BuildTravelPlanResponse = zod.object({
+  "days": zod.array(zod.object({
+  "date": zod.string(),
+  "title": zod.string(),
+  "summary": zod.string().optional(),
+  "seasonalTip": zod.string().optional(),
+  "visits": zod.array(zod.object({
+  "place": zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "region": zod.string().optional(),
+  "source": zod.enum(['curated', 'search']).optional(),
+  "area": zod.string(),
+  "category": zod.string(),
+  "description": zod.string(),
+  "tags": zod.array(zod.string()).optional(),
+  "defaultStayMinutes": zod.number().int().optional(),
+  "googleId": zod.string().optional(),
+  "lat": zod.number().optional(),
+  "lng": zod.number().optional(),
+  "address": zod.string().optional(),
+  "mapsUrl": zod.string().optional(),
+  "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
+  "photoUrl": zod.string().optional(),
+  "photoAuthors": zod.array(zod.string()).optional(),
+  "openingHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "currentHours": zod.object({
+  "weekdayDescriptions": zod.array(zod.string()).optional(),
+  "periods": zod.array(zod.object({
+  "open": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional(),
+  "close": zod.object({
+  "day": zod.number().int().optional(),
+  "hour": zod.number().int().optional(),
+  "minute": zod.number().int().optional(),
+  "date": zod.object({
+  "year": zod.number().int().optional(),
+  "month": zod.number().int().optional(),
+  "day": zod.number().int().optional()
+}).optional()
+}).optional()
+})).optional()
+}).optional(),
+  "reviews": zod.array(zod.object({
+  "text": zod.string(),
+  "rating": zod.number().optional(),
+  "publishTime": zod.string().optional(),
+  "author": zod.string().optional()
+})).optional(),
   "checkedAt": zod.string().optional(),
   "businessStatus": zod.string().optional(),
   "error": zod.string().optional(),
@@ -295,6 +726,10 @@ export const BuildTravelPlanResponse = zod.object({
 }).optional()
 }),
   "required": zod.boolean(),
+  "recommended": zod.boolean().optional(),
+  "slotLabel": zod.string().optional(),
+  "reason": zod.string().optional(),
+  "tips": zod.array(zod.string()).optional(),
   "startTime": zod.string(),
   "endTime": zod.string(),
   "stayMinutes": zod.number(),
@@ -323,15 +758,20 @@ export const BuildTravelPlanResponse = zod.object({
   "place": zod.object({
   "id": zod.string(),
   "name": zod.string(),
+  "region": zod.string().optional(),
+  "source": zod.enum(['curated', 'search']).optional(),
   "area": zod.string(),
   "category": zod.string(),
   "description": zod.string(),
+  "tags": zod.array(zod.string()).optional(),
+  "defaultStayMinutes": zod.number().int().optional(),
   "googleId": zod.string().optional(),
   "lat": zod.number().optional(),
   "lng": zod.number().optional(),
   "address": zod.string().optional(),
   "mapsUrl": zod.string().optional(),
   "rating": zod.number().optional(),
+  "userRatingCount": zod.number().int().optional(),
   "photoUrl": zod.string().optional(),
   "photoAuthors": zod.array(zod.string()).optional(),
   "openingHours": zod.object({
@@ -384,6 +824,12 @@ export const BuildTravelPlanResponse = zod.object({
 }).optional()
 })).optional()
 }).optional(),
+  "reviews": zod.array(zod.object({
+  "text": zod.string(),
+  "rating": zod.number().optional(),
+  "publishTime": zod.string().optional(),
+  "author": zod.string().optional()
+})).optional(),
   "checkedAt": zod.string().optional(),
   "businessStatus": zod.string().optional(),
   "error": zod.string().optional(),
@@ -428,6 +874,15 @@ export const BuildTravelPlanResponse = zod.object({
 })),
   "warnings": zod.array(zod.string()),
   "mode": zod.string(),
+  "aiGenerated": zod.boolean().optional(),
+  "seasonSummary": zod.string().optional(),
+  "seasonalEvents": zod.array(zod.object({
+  "title": zod.string(),
+  "area": zod.string().optional(),
+  "timing": zod.string().optional(),
+  "tip": zod.string(),
+  "sourceUrl": zod.string().optional()
+})).optional(),
   "freePercent": zod.number().nullable(),
   "services": zod.array(zod.object({
   "name": zod.string(),
@@ -443,6 +898,8 @@ export const interpretTravelRequestBodyTextMax = 1000;
 export const interpretTravelRequestBodyInputSpontaneityMin = 0;
 export const interpretTravelRequestBodyInputSpontaneityMax = 100;
 
+export const interpretTravelRequestBodyInputTripNoteMax = 400;
+
 
 
 export const InterpretTravelRequestBody = zod.object({
@@ -453,6 +910,9 @@ export const InterpretTravelRequestBody = zod.object({
   "spontaneity": zod.number().min(interpretTravelRequestBodyInputSpontaneityMin).max(interpretTravelRequestBodyInputSpontaneityMax),
   "selectedIds": zod.array(zod.string()),
   "requiredIds": zod.array(zod.string()),
+  "includeRecommendations": zod.boolean().optional(),
+  "excludedIds": zod.array(zod.string()).optional(),
+  "tripNote": zod.string().max(interpretTravelRequestBodyInputTripNoteMax).optional(),
   "activityStart": zod.string().optional(),
   "activityEnd": zod.string().optional(),
   "preferences": zod.record(zod.string(), zod.object({
@@ -467,6 +927,8 @@ export const InterpretTravelRequestBody = zod.object({
 export const interpretTravelRequestResponseInputSpontaneityMin = 0;
 export const interpretTravelRequestResponseInputSpontaneityMax = 100;
 
+export const interpretTravelRequestResponseInputTripNoteMax = 400;
+
 
 
 export const InterpretTravelRequestResponse = zod.object({
@@ -476,6 +938,9 @@ export const InterpretTravelRequestResponse = zod.object({
   "spontaneity": zod.number().min(interpretTravelRequestResponseInputSpontaneityMin).max(interpretTravelRequestResponseInputSpontaneityMax),
   "selectedIds": zod.array(zod.string()),
   "requiredIds": zod.array(zod.string()),
+  "includeRecommendations": zod.boolean().optional(),
+  "excludedIds": zod.array(zod.string()).optional(),
+  "tripNote": zod.string().max(interpretTravelRequestResponseInputTripNoteMax).optional(),
   "activityStart": zod.string().optional(),
   "activityEnd": zod.string().optional(),
   "preferences": zod.record(zod.string(), zod.object({

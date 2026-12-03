@@ -10,6 +10,10 @@ import type { TravelPlace } from './travelPlace';
 export interface TravelVisit {
   place: TravelPlace;
   required: boolean;
+  recommended?: boolean;
+  slotLabel?: string;
+  reason?: string;
+  tips?: string[];
   startTime: string;
   endTime: string;
   stayMinutes: number;

@@ -32,7 +32,7 @@ function parseDate(value: string): number | null {
   return stamp;
 }
 
-export function validateInput(input: PlannerInput, requirePlaces = false): string | null {
+export function validateInput(input: PlannerInput, requirePlaces = false, knownIds?: Set<string>): string | null {
   if (!input.startDate || !input.endDate) return '여행 시작일과 종료일을 모두 선택해 주세요.';
   const start = parseDate(input.startDate);
   const end = parseDate(input.endDate);
@@ -41,8 +41,7 @@ export function validateInput(input: PlannerInput, requirePlaces = false): strin
   if ((end - start) / 86400000 >= 366) return '이번 시제품은 최대 366일의 여행을 지원해요. 기간을 줄여 주세요.';
   if (!Number.isFinite(input.spontaneity) || input.spontaneity < 0 || input.spontaneity > 100) return '무계획력은 0~100% 사이로 선택해 주세요.';
   if (!Array.isArray(input.selectedIds) || !Array.isArray(input.requiredIds)) return '장소 선택을 다시 확인해 주세요.';
-  const known = new Set(places.map(place => place.id));
-  if (input.selectedIds.some(id => !known.has(id))) return '시연용 목록에 있는 장소를 선택해 주세요.';
+  if (knownIds && knownIds.size > 0 && input.selectedIds.some(id => !knownIds.has(id))) return '목록에 있는 장소를 선택해 주세요.';
   if (input.requiredIds.some(id => !input.selectedIds.includes(id))) return '필수 장소는 선택한 장소 중에서 지정해 주세요.';
   if (requirePlaces && input.selectedIds.length === 0) return '가고 싶은 장소를 한 곳 이상 선택해 주세요.';
   return null;

@@ -7,6 +7,7 @@
  */
 import type { TravelDay } from './travelDay';
 import type { TravelPlanUnscheduledItem } from './travelPlanUnscheduledItem';
+import type { TravelSeasonalEvent } from './travelSeasonalEvent';
 import type { TravelService } from './travelService';
 
 export interface TravelPlan {
@@ -14,6 +15,9 @@ export interface TravelPlan {
   unscheduled: TravelPlanUnscheduledItem[];
   warnings: string[];
   mode: string;
+  aiGenerated?: boolean;
+  seasonSummary?: string;
+  seasonalEvents?: TravelSeasonalEvent[];
   /** @nullable */
   freePercent: number | null;
   services: TravelService[];

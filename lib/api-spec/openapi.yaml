@@ -50,6 +50,80 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TravelCatalog"
+  /travel/places/search:
+    get:
+      operationId: searchTravelPlaces
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 120 }
+        - in: query
+          name: region
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Live Google Places search candidates in Osaka and Kansai
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelPlaceSearchResponse"
+        "400":
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelError"
+        "503":
+          description: Google Places search unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelError"
+  /travel/places/custom:
+    post:
+      operationId: addCustomTravelPlace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TravelCustomPlaceInput"
+      responses:
+        "200":
+          description: Saved custom place in database catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelPlace"
+        "400":
+          description: Invalid place payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelError"
+  /travel/places/{id}:
+    get:
+      operationId: getTravelPlaceDetail
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Single place detail enriched on demand via Google Places
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelPlace"
+        "404":
+          description: Place not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TravelError"
   /travel/plan:
     post:
       operationId: buildTravelPlan
@@ -211,6 +285,9 @@ components:
         spontaneity: { type: number, minimum: 0, maximum: 100 }
         selectedIds: { type: array, items: { type: string } }
         requiredIds: { type: array, items: { type: string } }
+        includeRecommendations: { type: boolean }
+        excludedIds: { type: array, items: { type: string } }
+        tripNote: { type: string, maxLength: 400 }
         activityStart: { type: string }
         activityEnd: { type: string }
         preferences:
@@ -247,31 +324,110 @@ components:
             properties:
               open: { $ref: "#/components/schemas/TravelPeriodPoint" }
               close: { $ref: "#/components/schemas/TravelPeriodPoint" }
+    TravelReview:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string }
+        rating: { type: number }
+        publishTime: { type: string }
+        author: { type: string }
+    TravelSeasonalEvent:
+      type: object
+      required: [title, tip]
+      properties:
+        title: { type: string }
+        area: { type: string }
+        timing: { type: string }
+        tip: { type: string }
+        sourceUrl: { type: string }
     TravelPlace:
       type: object
       required: [id, name, area, category, description]
       properties:
         id: { type: string }
         name: { type: string }
+        region: { type: string }
+        source: { type: string, enum: [curated, search] }
         area: { type: string }
         category: { type: string }
         description: { type: string }
+        tags: { type: array, items: { type: string } }
+        defaultStayMinutes: { type: integer }
         googleId: { type: string }
         lat: { type: number }
         lng: { type: number }
         address: { type: string }
         mapsUrl: { type: string }
         rating: { type: number }
+        userRatingCount: { type: integer }
         photoUrl: { type: string }
         photoAuthors: { type: array, items: { type: string } }
         openingHours: { $ref: "#/components/schemas/TravelHours" }
         currentHours: { $ref: "#/components/schemas/TravelHours" }
+        reviews:
+          type: array
+          items: { $ref: "#/components/schemas/TravelReview" }
         checkedAt: { type: string }
         businessStatus: { type: string }
         error: { type: string }
         websiteUrl: { type: string }
         officialUrl: { type: string }
         official: { $ref: "#/components/schemas/TravelOfficialResult" }
+    TravelPlaceSearchResult:
+      type: object
+      required: [googleId, name, region, area, category, description]
+      properties:
+        googleId: { type: string }
+        name: { type: string }
+        address: { type: string }
+        region: { type: string }
+        area: { type: string }
+        category: { type: string }
+        description: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        rating: { type: number }
+        userRatingCount: { type: integer }
+        mapsUrl: { type: string }
+        websiteUrl: { type: string }
+        businessStatus: { type: string }
+        openingHours: { $ref: "#/components/schemas/TravelHours" }
+        currentHours: { $ref: "#/components/schemas/TravelHours" }
+        photoName: { type: string }
+        photoAuthors: { type: array, items: { type: string } }
+        existingPlaceId: { type: string }
+    TravelPlaceSearchResponse:
+      type: object
+      required: [results, query, region]
+      properties:
+        query: { type: string }
+        region: { type: string }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/TravelPlaceSearchResult" }
+    TravelCustomPlaceInput:
+      type: object
+      required: [googleId, name, region, area, category, description]
+      properties:
+        googleId: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        address: { type: string }
+        region: { type: string, minLength: 1, maxLength: 40 }
+        area: { type: string, minLength: 1, maxLength: 60 }
+        category: { type: string, minLength: 1, maxLength: 40 }
+        description: { type: string, maxLength: 300 }
+        lat: { type: number }
+        lng: { type: number }
+        rating: { type: number }
+        userRatingCount: { type: integer }
+        mapsUrl: { type: string }
+        websiteUrl: { type: string }
+        businessStatus: { type: string }
+        openingHours: { $ref: "#/components/schemas/TravelHours" }
+        currentHours: { $ref: "#/components/schemas/TravelHours" }
+        photoName: { type: string }
+        photoAuthors: { type: array, items: { type: string } }
     TravelCatalog:
       type: object
       required: [places, services, checkedAt]
@@ -300,6 +456,10 @@ components:
       properties:
         place: { $ref: "#/components/schemas/TravelPlace" }
         required: { type: boolean }
+        recommended: { type: boolean }
+        slotLabel: { type: string }
+        reason: { type: string }
+        tips: { type: array, items: { type: string } }
         startTime: { type: string }
         endTime: { type: string }
         stayMinutes: { type: number }
@@ -310,6 +470,8 @@ components:
       properties:
         date: { type: string }
         title: { type: string }
+        summary: { type: string }
+        seasonalTip: { type: string }
         visits:
           type: array
           items: { $ref: "#/components/schemas/TravelVisit" }
@@ -345,6 +507,11 @@ components:
               reason: { type: string }
         warnings: { type: array, items: { type: string } }
         mode: { type: string }
+        aiGenerated: { type: boolean }
+        seasonSummary: { type: string }
+        seasonalEvents:
+          type: array
+          items: { $ref: "#/components/schemas/TravelSeasonalEvent" }
         freePercent: { type: [number, "null"] }
         services:
           type: array

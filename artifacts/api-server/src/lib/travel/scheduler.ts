@@ -38,7 +38,7 @@ export function validateTravelInput(input: TravelInput, places: TravelPlace[]): 
   if (!Number.isFinite(input.spontaneity) || input.spontaneity < 0 || input.spontaneity > 100) return "무계획력은 0~100%로 선택해 주세요.";
   if (!Array.isArray(input.selectedIds) || !Array.isArray(input.requiredIds)) return "장소 선택을 다시 확인해 주세요.";
   if (input.selectedIds.length > places.length || new Set(input.selectedIds).size !== input.selectedIds.length) return "같은 장소는 한 번만 선택해 주세요.";
-  if (input.spontaneity < 100 && !input.selectedIds.length) return "한 곳 이상 선택해 주세요. 완전 즉흥형은 선택 없이도 만들 수 있어요.";
+  if (input.spontaneity < 100 && !input.includeRecommendations && !input.selectedIds.length) return "한 곳 이상 선택해 주세요. 완전 즉흥형은 선택 없이도 만들 수 있어요.";
   if (input.selectedIds.some(id => !places.some(p => p.id === id))) return "목록에 있는 장소를 선택해 주세요.";
   if (input.requiredIds.some(id => !input.selectedIds.includes(id))) return "필수 장소는 선택한 장소 중에서 지정해 주세요.";
   const begin = clock(input.activityStart ?? "09:00"), finish = clock(input.activityEnd ?? "19:00");
@@ -128,50 +128,119 @@ function distance(matrix: Matrix, from: TravelPlace, to: TravelPlace): number | 
   return r.status === "connected" ? r.distanceMeters : undefined;
 }
 
+function defaultStayFor(place: TravelPlace): number {
+  return place.defaultStayMinutes ?? 60;
+}
+
+function haversineApprox(a: TravelPlace, b: TravelPlace): number | undefined {
+  if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return undefined;
+  const r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r;
+  const dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return Math.round(12742000 * Math.asin(Math.sqrt(h)));
+}
+
+function routeCostBetween(matrix: Matrix, from: TravelPlace, to: TravelPlace): number {
+  return distance(matrix, from, to) ?? haversineApprox(from, to) ?? (from.area === to.area ? 1000 : from.region === to.region ? 5000 : 25000);
+}
+
+function evaluateOrder(date: string, path: TravelPlace[], input: TravelInput, matrix: Matrix): number {
+  const prefs = input.preferences ?? {};
+  let cursor = clock(input.activityStart ?? "09:00")!;
+  let total = 0;
+  path.forEach((p, i) => {
+    const pref = prefs[p.id] ?? {};
+    if (i) {
+      const leg = routeBetween(matrix, path[i - 1], p);
+      const d = routeCostBetween(matrix, path[i - 1], p);
+      total += d + (d >= 10000 ? 1_000_000 : 0);
+      cursor += Math.ceil((leg.durationSeconds ?? 0) / 60);
+    }
+    const stay = pref.stayMinutes ?? defaultStayFor(p);
+    const hours = openingWindows(p, date);
+    let begin = pref.time ? clock(pref.time)! : cursor;
+    if (!pref.time && hours.known && hours.intervals.length) {
+      const interval = hours.intervals.find(([a, b]) => Math.max(a, cursor) + stay <= b);
+      if (interval) begin = Math.max(cursor, interval[0]);
+    }
+    if (begin < cursor) total += 10_000_000;
+    if (begin + stay > clock(input.activityEnd ?? "19:00")!) total += 10_000_000;
+    if (hours.known && !hours.intervals.some(([a, b]) => begin >= a && begin + stay <= b)) total += 10_000_000;
+    const cutoff = officialFor(p, "lastAdmission", date).map(f => clock(f.time)).filter((v): v is number => v !== null);
+    if (cutoff.length && begin > Math.min(...cutoff)) total += 10_000_000;
+    cursor = Math.max(cursor, begin + stay);
+  });
+  return total;
+}
+
 function orderedVisits(date: string, list: TravelPlace[], input: TravelInput, matrix: Matrix): TravelPlace[] {
   const prefs = input.preferences ?? {};
   if (list.some(p => prefs[p.id]?.order !== undefined)) {
     return [...list].sort((a, b) => (prefs[a.id]?.order ?? 500) - (prefs[b.id]?.order ?? 500));
   }
   const fixed = list.filter(p => prefs[p.id]?.time).sort((a, b) => clock(prefs[a.id].time)! - clock(prefs[b.id].time)!);
-  // At most eight places: exhaustive order search respects appointments and actual routes.
-  let best = [...list], bestScore = Infinity;
-  const dfs = (path: TravelPlace[], left: TravelPlace[], score: number) => {
-    if (score >= bestScore) return;
-    if (!left.length) {
-      let cursor = clock(input.activityStart ?? "09:00")!;
-      let penalty = 0;
-      path.forEach((p, i) => {
-        const pref = prefs[p.id] ?? {};
-        if (i) cursor += Math.ceil((routeBetween(matrix, path[i - 1], p).durationSeconds ?? 0) / 60);
-        const stay = pref.stayMinutes ?? 60;
-        const hours = openingWindows(p, date);
-        let begin = pref.time ? clock(pref.time)! : cursor;
-        if (!pref.time && hours.known && hours.intervals.length) {
-          const interval = hours.intervals.find(([a, b]) => Math.max(a, cursor) + stay <= b);
-          if (interval) begin = Math.max(cursor, interval[0]);
+  if (list.length <= 7) {
+    let best = [...list], bestScore = Infinity;
+    const dfs = (path: TravelPlace[], left: TravelPlace[], score: number) => {
+      if (score >= bestScore) return;
+      if (!left.length) {
+        const finalScore = evaluateOrder(date, path, input, matrix);
+        if (finalScore < bestScore) { best = path; bestScore = finalScore; }
+        return;
+      }
+      for (const p of left) {
+        if (fixed.includes(p) && fixed.some(f => clock(prefs[f.id].time)! < clock(prefs[p.id].time)! && !path.includes(f))) continue;
+        const prev = path[path.length - 1];
+        const routeCost = prev ? routeCostBetween(matrix, prev, p) : 0;
+        dfs([...path, p], left.filter(x => x.id !== p.id), score + routeCost + (routeCost >= 10000 ? 1_000_000 : 0));
+      }
+    };
+    dfs([], list, 0);
+    return best;
+  }
+
+  // Heuristic nearest-neighbor + swap refinement for 8+ places in a single day.
+  const remaining = [...list];
+  const path: TravelPlace[] = [];
+  while (remaining.length) {
+    const eligible = remaining.filter(
+      p => !fixed.includes(p) || !fixed.some(f => clock(prefs[f.id].time)! < clock(prefs[p.id].time)! && !path.includes(f)),
+    );
+    const pool = eligible.length ? eligible : remaining;
+    const prev = path[path.length - 1];
+    pool.sort((a, b) => {
+      const ta = prefs[a.id]?.time ? clock(prefs[a.id].time)! : Infinity;
+      const tb = prefs[b.id]?.time ? clock(prefs[b.id].time)! : Infinity;
+      if (ta !== tb && (ta < Infinity || tb < Infinity)) return ta - tb;
+      if (!prev) return 0;
+      return routeCostBetween(matrix, prev, a) - routeCostBetween(matrix, prev, b);
+    });
+    const next = pool[0];
+    path.push(next);
+    remaining.splice(remaining.indexOf(next), 1);
+  }
+  let bestScore = evaluateOrder(date, path, input, matrix);
+  for (let pass = 0; pass < 3; pass++) {
+    let improved = false;
+    for (let i = 0; i < path.length; i++) {
+      for (let j = i + 1; j < path.length; j++) {
+        if (fixed.includes(path[i]) && fixed.includes(path[j])) continue;
+        const candidate = [...path];
+        [candidate[i], candidate[j]] = [candidate[j], candidate[i]];
+        const fixedOrderOk = fixed.every((f, fi) => fi === 0 || candidate.indexOf(fixed[fi - 1]) < candidate.indexOf(f));
+        if (!fixedOrderOk) continue;
+        const sc = evaluateOrder(date, candidate, input, matrix);
+        if (sc < bestScore) {
+          path.splice(0, path.length, ...candidate);
+          bestScore = sc;
+          improved = true;
         }
-        if (begin < cursor) penalty += 10_000_000;
-        if (begin + stay > clock(input.activityEnd ?? "19:00")!) penalty += 10_000_000;
-        if (hours.known && !hours.intervals.some(([a, b]) => begin >= a && begin + stay <= b)) penalty += 10_000_000;
-        const cutoff = officialFor(p, "lastAdmission", date).map(f => clock(f.time)).filter((v): v is number => v !== null);
-        if (cutoff.length && begin > Math.min(...cutoff)) penalty += 10_000_000;
-        cursor = Math.max(cursor, begin + stay);
-      });
-      if (score + penalty < bestScore) { best = path; bestScore = score + penalty; }
-      return;
+      }
     }
-    for (const p of left) {
-      if (fixed.includes(p) && fixed.some(f => clock(prefs[f.id].time)! < clock(prefs[p.id].time)! && !path.includes(f))) continue;
-      const prev = path[path.length - 1];
-      const d = prev ? distance(matrix, prev, p) : 0;
-      const routeCost = d ?? (prev?.area === p.area ? 1000 : 5000);
-      // Unknown-route area grouping is only a heuristic, never presented as distance.
-      dfs([...path, p], left.filter(x => x.id !== p.id), score + routeCost + (routeCost >= 10000 ? 1_000_000 : 0));
-    }
-  };
-  dfs([], list, 0);
-  return best;
+    if (!improved) break;
+  }
+  return path;
 }
 
 export function scheduleDay(date: string, list: TravelPlace[], input: TravelInput, matrix: Matrix): TravelDay {
@@ -185,7 +254,7 @@ export function scheduleDay(date: string, list: TravelPlace[], input: TravelInpu
   let cursor = activityStart, stayTotal = 0, travelTotal = 0, hasUnknownTravel = false;
   ordered.forEach((place, index) => {
     const pref = input.preferences?.[place.id] ?? {};
-    const stay = Math.round(pref.stayMinutes ?? 60);
+    const stay = Math.round(pref.stayMinutes ?? defaultStayFor(place));
     const visitWarnings: string[] = [];
     let arrival = cursor;
     if (index) {
@@ -232,8 +301,13 @@ export function scheduleDay(date: string, list: TravelPlace[], input: TravelInpu
     else if (reservation.reservationStatus !== "unnecessary" && !applicableOfficial(place.official, "reservationDeadline", date).length)
       visitWarnings.push("확인된 예약 마감 날짜가 없어요. 공식 예약 페이지에서 확인해 주세요.");
     visits.push({
-      place, required: input.requiredIds.includes(place.id), startTime: time(begin), endTime: time(begin + stay),
-      stayMinutes: stay, warnings: visitWarnings,
+      place,
+      required: input.requiredIds.includes(place.id),
+      recommended: !input.selectedIds.includes(place.id),
+      startTime: time(begin),
+      endTime: time(begin + stay),
+      stayMinutes: stay,
+      warnings: visitWarnings,
     });
     stayTotal += stay;
     cursor = Math.max(cursor, begin + stay);
@@ -350,6 +424,105 @@ export function generatePlan(input: TravelInput, places: TravelPlace[], matrix: 
         }
       }
       if (!improved) break;
+    }
+
+    // Auto-recommend unselected places to fill remaining daily slots according to spontaneity.
+    if (input.includeRecommendations) {
+      const excluded = new Set(input.excludedIds ?? []);
+      const usedIds = new Set<string>([...input.selectedIds, ...unscheduled.map(u => u.place.id)]);
+      const anchorAreas = new Set(["난바", "우메다", "신사이바시", "오사카성", "텐노지·신세카이", "나카자키초"]);
+      const foodCats = new Set(["맛집", "시장"]);
+
+      const pickNextRecommendation = (dayIndex: number): TravelPlace | null => {
+        const bucket = buckets[dayIndex];
+        const date = dates[dayIndex];
+        const targetRegion = bucket.length ? (bucket[0].region ?? "오사카") : "오사카";
+        const usedAreasElsewhere = new Set(
+          buckets.flatMap((b, idx) => (idx === dayIndex ? [] : b.map(p => p.area))),
+        );
+        const currentCats = new Set(bucket.map(p => p.category));
+        const hasFood = bucket.some(p => foodCats.has(p.category));
+        const hasCafe = bucket.some(p => p.category === "카페");
+
+        const scorePool = (regionFilter: string | null, maxLegMeters: number) => {
+          let best: { place: TravelPlace; score: number } | null = null;
+          for (const cand of places) {
+            if (usedIds.has(cand.id) || excluded.has(cand.id)) continue;
+            if (cand.businessStatus && cand.businessStatus !== "OPERATIONAL") continue;
+            // Avoid auto-injecting full-day mega attractions (e.g. USJ) unless user explicitly chose them.
+            if (defaultStayFor(cand) >= 240) continue;
+            const candRegion = cand.region ?? "오사카";
+            if (regionFilter && candRegion !== regionFilter) continue;
+
+            // Quick proximity pre-filter before running full scheduleDay trial.
+            let nearestMeters = 0;
+            if (bucket.length) {
+              nearestMeters = Math.min(...bucket.map(q => routeCostBetween(matrix, q, cand)));
+              if (nearestMeters > maxLegMeters) continue;
+            }
+
+            const trial = scheduleDay(date, [...bucket, cand], input, matrix);
+            const visit = trial.visits.find(v => v.place.id === cand.id);
+            if (!visit) continue;
+            if (visit.warnings.some(w => w.includes("충돌") || w.includes("영업 중단"))) continue;
+            const stay = trial.visits.reduce((s, v) => s + v.stayMinutes, 0);
+            const travel = trial.legs.reduce((s, l) => s + Math.ceil((l.durationSeconds ?? 0) / 60), 0);
+            const estTravel = travel || Math.max(0, trial.visits.length - 1) * 15;
+            if (stay + estTravel > budget * mode.fraction) continue;
+            if (bucket.length && trial.legs.some(l => (l.distanceMeters ?? 0) >= maxLegMeters)) continue;
+
+            let score = (cand.rating ?? 4.1) * 6;
+            score += Math.min(10, Math.log10((cand.userRatingCount ?? 150) + 1) * 2.5);
+            if (cand.source !== "search") score += 4;
+
+            if (bucket.length) {
+              if (nearestMeters < 800) score += 50;
+              else if (nearestMeters < 1500) score += 38;
+              else if (nearestMeters < 2500) score += 24;
+              else if (nearestMeters < 4000) score += 10;
+              else score -= 12;
+              if (bucket.some(q => q.area === cand.area)) score += 18;
+            } else {
+              if (!usedAreasElsewhere.has(cand.area)) score += 26;
+              if (anchorAreas.has(cand.area)) score += 10;
+              if (cand.category === "명소" || cand.category === "거리") score += 12;
+            }
+
+            if (!currentCats.has(cand.category)) score += 22;
+            else score -= 18;
+            if (bucket.length && !hasFood && foodCats.has(cand.category)) score += 12;
+            if (bucket.length && !hasCafe && cand.category === "카페") score += 8;
+
+            if (!best || score > best.score) best = { place: cand, score };
+          }
+          return best?.place ?? null;
+        };
+
+        return (
+          scorePool(targetRegion, 5000) ??
+          scorePool(targetRegion, 9500) ??
+          (!bucket.length ? scorePool(null, 9500) : null)
+        );
+      };
+
+      // Round-robin fill so every day gets balanced recommendations up to mode.capacity.
+      for (let round = 0; round < mode.capacity; round++) {
+        let addedAny = false;
+        for (let i = 0; i < count; i++) {
+          if (buckets[i].length >= mode.capacity) continue;
+          // Respect manually pinned day orders: don't insert into a day where every item has an explicit order.
+          if (buckets[i].length > 0 && buckets[i].every(p => prefs[p.id]?.order !== undefined)) continue;
+          const stay = buckets[i].reduce((s, p) => s + (prefs[p.id]?.stayMinutes ?? defaultStayFor(p)), 0);
+          if (stay >= budget * mode.fraction) continue;
+          const pick = pickNextRecommendation(i);
+          if (pick) {
+            buckets[i].push(pick);
+            usedIds.add(pick.id);
+            addedAny = true;
+          }
+        }
+        if (!addedAny) break;
+      }
     }
   }
   const days = dates.map((date, i) => scheduleDay(date, buckets[i], input, matrix));

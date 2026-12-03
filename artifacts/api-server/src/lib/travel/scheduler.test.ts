@@ -81,3 +81,80 @@ test("dates, bounds, hours and mode boundary validation", () => {
   assert.equal(openingWindows(places[0], "2026-11-16").known, true);
   assert.deepEqual([30, 31, 70, 71, 99, 100].map(v => modeFor(v).name), ["계획형", "균형형", "균형형", "즉흥형", "즉흥형", "완전 즉흥형"]);
 });
+
+test("10+ places pinned to a single day schedules cleanly with heuristic ordering", () => {
+  const manyIds = Array.from({ length: 10 }, (_, i) => `p-${i}`);
+  const manyPlaces: TravelPlace[] = manyIds.map((id, i) => ({
+    id,
+    name: `장소 ${i}`,
+    region: "오사카",
+    area: i < 5 ? "난바" : "우메다",
+    category: "명소",
+    description: "테스트",
+    googleId: `g-${id}`,
+    lat: 34.67 + i * 0.003,
+    lng: 135.5 + i * 0.001,
+    defaultStayMinutes: 45,
+    openingHours: { periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, hour: 8 }, close: { day, hour: 22 } })) },
+  }));
+  const manyInput: TravelInput = {
+    startDate: "2026-11-16",
+    endDate: "2026-11-16",
+    spontaneity: 10,
+    selectedIds: manyIds,
+    requiredIds: manyIds,
+    activityStart: "08:00",
+    activityEnd: "22:00",
+    preferences: { "p-0": { time: "09:00" }, "p-9": { time: "18:00" } },
+  };
+  const plan = generatePlan(manyInput, manyPlaces, {});
+  assert.equal(plan.days.length, 1);
+  assert.equal(plan.days[0].visits.length, 10);
+  const idx0 = plan.days[0].visits.findIndex(v => v.place.id === "p-0");
+  const idx9 = plan.days[0].visits.findIndex(v => v.place.id === "p-9");
+  assert.ok(idx0 < idx9);
+});
+
+test("includeRecommendations fills remaining slots with nearby diverse unselected places and respects excludedIds", () => {
+  const recPlaces: TravelPlace[] = [
+    { id: "dotonbori", name: "도톤보리", region: "오사카", area: "난바", category: "거리", description: "거리", googleId: "g1", lat: 34.6687, lng: 135.5013, rating: 4.5, defaultStayMinutes: 90, openingHours: places[0].openingHours },
+    { id: "kuromon", name: "구로몬 시장", region: "오사카", area: "난바", category: "시장", description: "시장", googleId: "g2", lat: 34.6654, lng: 135.5063, rating: 4.3, defaultStayMinutes: 75, openingHours: places[0].openingHours },
+    { id: "mizuno", name: "미즈노", region: "오사카", area: "난바", category: "맛집", description: "맛집", googleId: "g3", lat: 34.6682, lng: 135.5025, rating: 4.6, defaultStayMinutes: 75, openingHours: places[0].openingHours },
+    { id: "rikuro", name: "리쿠로", region: "오사카", area: "난바", category: "카페", description: "카페", googleId: "g4", lat: 34.6665, lng: 135.5012, rating: 4.5, defaultStayMinutes: 45, openingHours: places[0].openingHours },
+    { id: "usj", name: "USJ", region: "오사카", area: "베이 에어리어", category: "테마파크·체험", description: "테마파크", googleId: "g5", lat: 34.6654, lng: 135.4323, rating: 4.7, defaultStayMinutes: 360, openingHours: places[0].openingHours },
+    { id: "kyoto-kiyomizu", name: "기요미즈데라", region: "교토", area: "교토 히가시야마", category: "명소", description: "교토", googleId: "g6", lat: 34.9949, lng: 135.785, rating: 4.7, defaultStayMinutes: 120, openingHours: places[0].openingHours },
+  ];
+  const plan = generatePlan({
+    startDate: "2026-11-16",
+    endDate: "2026-11-16",
+    spontaneity: 30,
+    selectedIds: ["dotonbori"],
+    requiredIds: ["dotonbori"],
+    includeRecommendations: true,
+    excludedIds: ["kuromon"],
+    activityStart: "09:00",
+    activityEnd: "20:00",
+  }, recPlaces, {});
+  const ids = plan.days[0].visits.map(v => v.place.id);
+  assert.ok(ids.includes("dotonbori"));
+  assert.ok(ids.length >= 2, "should recommend unselected nearby places");
+  assert.ok(!ids.includes("kuromon"), "excludedIds must not be recommended");
+  assert.ok(!ids.includes("usj"), "full-day mega attractions (>=240m) must not be auto-injected");
+  assert.ok(!ids.includes("kyoto-kiyomizu"), "other region must not be mixed into an Osaka day");
+  assert.equal(plan.days[0].visits.find(v => v.place.id === "dotonbori")?.recommended, false);
+  assert.ok(plan.days[0].visits.some(v => v.recommended === true));
+
+  // Also works with 0 selected places when includeRecommendations is true
+  const zeroPlan = generatePlan({
+    startDate: "2026-11-16",
+    endDate: "2026-11-16",
+    spontaneity: 50,
+    selectedIds: [],
+    requiredIds: [],
+    includeRecommendations: true,
+    activityStart: "09:00",
+    activityEnd: "20:00",
+  }, recPlaces, {});
+  assert.ok(zeroPlan.days[0].visits.length >= 1);
+  assert.ok(zeroPlan.days[0].visits.every(v => v.recommended === true));
+});

@@ -8,7 +8,9 @@
 
 export * from './getTravelMapParams';
 export * from './healthStatus';
+export * from './searchTravelPlacesParams';
 export * from './travelCatalog';
+export * from './travelCustomPlaceInput';
 export * from './travelDay';
 export * from './travelDayMap';
 export * from './travelError';
@@ -29,10 +31,15 @@ export * from './travelOfficialSource';
 export * from './travelPeriodPoint';
 export * from './travelPeriodPointDate';
 export * from './travelPlace';
+export * from './travelPlaceSearchResponse';
+export * from './travelPlaceSearchResult';
+export * from './travelPlaceSource';
 export * from './travelPlan';
 export * from './travelPlanUnscheduledItem';
 export * from './travelPreference';
 export * from './travelRequest';
 export * from './travelRequestResult';
+export * from './travelReview';
+export * from './travelSeasonalEvent';
 export * from './travelService';
 export * from './travelVisit';

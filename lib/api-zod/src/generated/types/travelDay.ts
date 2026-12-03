@@ -12,6 +12,8 @@ import type { TravelVisit } from './travelVisit';
 export interface TravelDay {
   date: string;
   title: string;
+  summary?: string;
+  seasonalTip?: string;
   visits: TravelVisit[];
   legs: TravelLeg[];
   /** @nullable */
