@@ -9,7 +9,7 @@ import {
   saveCachedOfficial,
 } from "./store.ts";
 
-const MODEL = "gpt-5-mini";
+const MODEL = "gpt-6-luna";
 const errorCache = new Map<string, { until: number; error: string }>();
 const pending = new Map<string, Promise<TravelOfficialResult>>();
 const latest = new Map<string, TravelOfficialResult>();

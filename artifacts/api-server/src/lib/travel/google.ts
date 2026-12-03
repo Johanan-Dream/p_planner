@@ -378,11 +378,20 @@ export async function getCatalog(): Promise<TravelCatalog> {
       ? ((probesAt = Date.now()), Promise.all([mapProbe(), aiProbe()]))
       : Promise.resolve();
 
-  const rows = await listStoredPlaces();
+  let rows = await listStoredPlaces();
+  if (process.env.VERCEL && process.env.GOOGLE_MAP_KEY) {
+    // On Serverless, await a bounded batch before responding so in-flight fetches are never frozen.
+    const stale = rows.filter(r => !isRowFresh(r));
+    if (stale.length) {
+      await mapLimit(stale.slice(0, 12), row => enrichRow(row, false), 6).catch(() => {});
+      rows = await listStoredPlaces();
+    }
+  } else {
+    triggerBackgroundEnrichment(rows);
+  }
   for (const r of rows) {
     if (r.photoName) photoNames.set(r.id, r.photoName);
   }
-  triggerBackgroundEnrichment(rows);
 
   await probes;
   const dbInfo = await dbHealthSummary();
