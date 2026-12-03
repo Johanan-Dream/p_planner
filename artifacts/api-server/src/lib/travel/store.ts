@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { eq, desc, inArray } from "drizzle-orm";
 import {
   db,
+  pool,
   travelPlacesTable,
   travelRoutesTable,
   travelSeasonalCacheTable,
@@ -31,8 +32,99 @@ export const SEASONAL_TTL = 3 * 24 * 3_600_000;
 export const OFFICIAL_TTL = 24 * 3_600_000;
 export const PLAN_CACHE_TTL = 24 * 3_600_000;
 
+let tablesReady = false;
+let tablesInitializing: Promise<void> | undefined;
 let seedsSynced = false;
 let seedsSyncing: Promise<void> | undefined;
+
+const BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS "travel_places" (
+  "id" text PRIMARY KEY NOT NULL,
+  "source" text DEFAULT 'curated' NOT NULL,
+  "region" text DEFAULT '오사카' NOT NULL,
+  "area" text NOT NULL,
+  "category" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NOT NULL,
+  "search_query" text NOT NULL,
+  "tags" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "default_stay_minutes" integer DEFAULT 60 NOT NULL,
+  "google_id" text,
+  "lat" double precision,
+  "lng" double precision,
+  "address" text,
+  "maps_url" text,
+  "website_url" text,
+  "rating" double precision,
+  "user_rating_count" integer,
+  "photo_name" text,
+  "photo_authors" jsonb,
+  "opening_hours" jsonb,
+  "current_hours" jsonb,
+  "reviews" jsonb,
+  "ai_tips" jsonb,
+  "ai_tips_checked_at" timestamp with time zone,
+  "business_status" text,
+  "google_error" text,
+  "google_checked_at" timestamp with time zone,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "travel_routes" (
+  "cache_key" text PRIMARY KEY NOT NULL,
+  "from_id" text NOT NULL,
+  "to_id" text NOT NULL,
+  "status" text NOT NULL,
+  "distance_meters" integer,
+  "duration_seconds" integer,
+  "polyline" text,
+  "error" text,
+  "checked_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "travel_seasonal_cache" (
+  "cache_key" text PRIMARY KEY NOT NULL,
+  "year_month" text NOT NULL,
+  "regions" jsonb NOT NULL,
+  "season_summary" text NOT NULL,
+  "events" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "checked_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "travel_official_cache" (
+  "cache_key" text PRIMARY KEY NOT NULL,
+  "place_id" text NOT NULL,
+  "requested_dates" jsonb NOT NULL,
+  "result" jsonb NOT NULL,
+  "checked_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS "travel_plan_history" (
+  "input_hash" text PRIMARY KEY NOT NULL,
+  "input" jsonb NOT NULL,
+  "plan" jsonb NOT NULL,
+  "ai_generated" boolean DEFAULT false NOT NULL,
+  "checked_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+`;
+
+export async function ensureTables(): Promise<void> {
+  if (!pool || tablesReady) return;
+  if (tablesInitializing) {
+    await tablesInitializing;
+    return;
+  }
+  tablesInitializing = (async () => {
+    await pool.query(BOOTSTRAP_SQL);
+    tablesReady = true;
+  })();
+  try {
+    await tablesInitializing;
+  } finally {
+    tablesInitializing = undefined;
+  }
+}
 
 // Fallback in-memory stores used only when DATABASE_URL is not configured.
 const memPlaces = new Map<string, TravelPlaceRow>();
@@ -128,6 +220,7 @@ export async function ensureCuratedSeeds(): Promise<void> {
       seedsSynced = true;
       return;
     }
+    await ensureTables();
     const now = new Date();
     for (const seed of seedPlaces) {
       await db
@@ -363,6 +456,7 @@ export async function getCachedRoute(cacheKey: string): Promise<TravelLeg | null
     const ttl = entry.leg.status === "connected" ? ROUTE_TTL_OK : ROUTE_TTL_ERR;
     return now - entry.checkedAt < ttl ? entry.leg : null;
   }
+  await ensureTables();
   const rows = await db
     .select()
     .from(travelRoutesTable)
@@ -390,6 +484,7 @@ export async function saveCachedRoute(leg: TravelLeg): Promise<void> {
     memRoutes.set(cacheKey, { leg, checkedAt: now.getTime() });
     return;
   }
+  await ensureTables();
   await db
     .insert(travelRoutesTable)
     .values({
@@ -463,6 +558,7 @@ export async function getCachedSeasonal(
       checkedAt: new Date(entry.checkedAt).toISOString(),
     };
   }
+  await ensureTables();
   const rows = await db
     .select()
     .from(travelSeasonalCacheTable)
@@ -492,6 +588,7 @@ export async function saveCachedSeasonal(
     });
     return;
   }
+  await ensureTables();
   await db
     .insert(travelSeasonalCacheTable)
     .values({
@@ -521,6 +618,7 @@ export async function getCachedOfficial(cacheKey: string): Promise<TravelOfficia
     if (!entry || now - entry.checkedAt >= OFFICIAL_TTL) return null;
     return { ...entry.result, cached: true };
   }
+  await ensureTables();
   const rows = await db
     .select()
     .from(travelOfficialCacheTable)
@@ -540,6 +638,7 @@ export async function listFreshOfficialResults(): Promise<Map<string, TravelOffi
     }
     return out;
   }
+  await ensureTables();
   const rows = await db
     .select()
     .from(travelOfficialCacheTable)
@@ -562,6 +661,7 @@ export async function saveCachedOfficial(
     memOfficial.set(cacheKey, { placeId, result, checkedAt: now.getTime() });
     return;
   }
+  await ensureTables();
   await db
     .insert(travelOfficialCacheTable)
     .values({
@@ -611,6 +711,7 @@ export async function getCachedPlan(inputHash: string): Promise<TravelPlan | nul
     if (!entry || now - entry.checkedAt >= PLAN_CACHE_TTL) return null;
     return entry.plan;
   }
+  await ensureTables();
   const rows = await db
     .select()
     .from(travelPlanHistoryTable)
@@ -631,6 +732,7 @@ export async function saveCachedPlan(
     memPlans.set(inputHash, { plan, checkedAt: now.getTime() });
     return;
   }
+  await ensureTables();
   await db
     .insert(travelPlanHistoryTable)
     .values({

@@ -4,9 +4,19 @@ import * as schema from "./schema";
 
 const { Pool } = pg;
 
-export const isDbConfigured = Boolean(process.env.DATABASE_URL);
-export const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL })
+const connectionString =
+  process.env.DATABASE_URL_POOLED ??
+  process.env.DATABASE_URL ??
+  process.env.POSTGRES_URL;
+
+export const isDbConfigured = Boolean(connectionString);
+export const pool = connectionString
+  ? new Pool({
+      connectionString,
+      max: process.env.VERCEL ? 5 : 10,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+    })
   : null;
 export const db: NodePgDatabase<typeof schema> | null = pool
   ? drizzle(pool, { schema })
