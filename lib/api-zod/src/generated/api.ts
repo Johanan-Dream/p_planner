@@ -167,6 +167,15 @@ export const GetTravelCatalogResponse = zod.object({
   "bookingUrl": zod.string().optional()
 }).optional()
 })),
+  "regions": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "country": zod.string(),
+  "centerLat": zod.number(),
+  "centerLng": zod.number(),
+  "searchRadius": zod.number().int(),
+  "sortOrder": zod.number().int()
+})).optional(),
   "services": zod.array(zod.object({
   "name": zod.string(),
   "status": zod.string(),

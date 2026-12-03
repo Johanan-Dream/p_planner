@@ -4,7 +4,7 @@
 
 - [라이브 서비스 (Vercel)](https://p-planner-one.vercel.app) · [메이커톤 초기 버전 (Replit)](https://p-plan.replit.app/)
 - [발표 자료 다운로드 (PPTX)](docs/Osaka_Planner_Team14_Updated.pptx?raw=true) · [60초 시연 영상 (MP4)](docs/pplan-demo-60s.mp4?raw=true)
-- 상세 문서: [AI 프롬프트 명세서](docs/ai-prompts.md) · [시스템 아키텍처 및 DB 명세서](docs/architecture-and-db.md)
+- 상세 문서: [AI 프롬프트 명세서](docs/ai-prompts.md) · [시스템 아키텍처 및 DB 명세서](docs/architecture-and-db.md) · [지역 확장 가이드](docs/region-expansion-guide.md)
 
 ## 왜 만들었나요?
 
@@ -134,4 +134,5 @@ PORT=5173 BASE_PATH=/ pnpm --filter @workspace/osaka-ilttan dev
 
 - [AI 프롬프트 명세서](docs/ai-prompts.md)
 - [시스템 아키텍처 및 DB 명세서](docs/architecture-and-db.md)
+- [지역 확장 가이드](docs/region-expansion-guide.md)
 - [QA 기록 (2026-11-15)](docs/qa-2026-11-15.md) · [3차 QA 기록](docs/qa-third-round-2026-11-15.md)

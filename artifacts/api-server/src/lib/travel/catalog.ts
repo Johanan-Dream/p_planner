@@ -1,9 +1,23 @@
-export type TravelRegion = "오사카" | "교토" | "나라" | "고베";
+import type { StoredAreaRule, StoredRegionBounds } from "@workspace/db";
+
+export type SeedRegion = {
+  id: string;
+  name: string;
+  country: string;
+  centerLat: number;
+  centerLng: number;
+  searchRadius: number;
+  bounds: StoredRegionBounds;
+  addressPattern: string;
+  areaRules: StoredAreaRule[];
+  seasonalFocus: string[];
+  sortOrder: number;
+};
 
 export type SeedPlace = {
   id: string;
   name: string;
-  region: TravelRegion;
+  region: string;
   area: string;
   category: string;
   description: string;
@@ -12,14 +26,90 @@ export type SeedPlace = {
   defaultStayMinutes: number;
 };
 
-export const TRAVEL_REGIONS: TravelRegion[] = ["오사카", "교토", "나라", "고베"];
+// Initial bootstrap seed regions (loaded only when travel_regions DB table is empty).
+export const seedRegions: SeedRegion[] = [
+  {
+    id: "osaka",
+    name: "오사카",
+    country: "일본",
+    centerLat: 34.685,
+    centerLng: 135.502,
+    searchRadius: 22000,
+    bounds: { minLat: 34.25, maxLat: 35.0, minLng: 135.05, maxLng: 135.75 },
+    addressPattern: "오사카|大阪|Osaka",
+    areaRules: [
+      { area: "난바", pattern: "도톤보리|난바|道頓堀|難波|Namba|Dotonbori" },
+      { area: "신사이바시", pattern: "신사이바시|호리에|아메리카무라|心斎橋|堀江|Shinsaibashi" },
+      { area: "우메다", pattern: "우메다|키타구|기타구|梅田|北区|Umeda|나카노시마|中之島" },
+      { area: "나카자키초", pattern: "나카자키|中崎|텐진바시|天神橋" },
+      { area: "오사카성", pattern: "오사카성|大阪城|주오구|中央区|쓰루하시|鶴橋" },
+      { area: "텐노지·신세카이", pattern: "텐노지|신세카이|아베노|天王寺|新世界|阿倍野|나니와|浪速" },
+      { area: "베이 에어리어", pattern: "유니버설|고노하나|미나토구|此花|港区|덴포잔|天保山" },
+    ],
+    seasonalFocus: ["신사이바시 파르코·우메다·난바 팝업스토어/전시", "미도스지 일루미네이션·오사카성 계절 이벤트"],
+    sortOrder: 10,
+  },
+  {
+    id: "kyoto",
+    name: "교토",
+    country: "일본",
+    centerLat: 35.011,
+    centerLng: 135.768,
+    searchRadius: 20000,
+    bounds: { minLat: 34.85, maxLat: 35.35, minLng: 135.55, maxLng: 135.95 },
+    addressPattern: "교토|京都|Kyoto",
+    areaRules: [
+      { area: "교토 히가시야마", pattern: "히가시야마|東山|기요미즈|清水" },
+      { area: "교토 기온", pattern: "기온|祇園" },
+      { area: "교토 아라시야마", pattern: "아라시야마|嵐山|우쿄구|右京区" },
+      { area: "교토 남부", pattern: "후시미|伏見" },
+    ],
+    seasonalFocus: ["교토 사찰 벚꽃·단풍 야간 라이트업", "교토 전통 축제·전시"],
+    sortOrder: 20,
+  },
+  {
+    id: "nara",
+    name: "나라",
+    country: "일본",
+    centerLat: 34.685,
+    centerLng: 135.833,
+    searchRadius: 15000,
+    bounds: { minLat: 34.5, maxLat: 34.85, minLng: 135.65, maxLng: 136.05 },
+    addressPattern: "나라|奈良|Nara",
+    areaRules: [
+      { area: "나라마치", pattern: "나라마치|ならまち" },
+      { area: "나라 공원", pattern: "나라공원|奈良公園|도다이지|東大寺" },
+    ],
+    seasonalFocus: ["나라 공원 계절 이벤트·야간 라이트업"],
+    sortOrder: 30,
+  },
+  {
+    id: "kobe",
+    name: "고베",
+    country: "일본",
+    centerLat: 34.69,
+    centerLng: 135.195,
+    searchRadius: 20000,
+    bounds: { minLat: 34.55, maxLat: 34.95, minLng: 134.95, maxLng: 135.4 },
+    addressPattern: "고베|효고|神戸|兵庫|Kobe|Hyogo",
+    areaRules: [
+      { area: "고베 산노미야", pattern: "산노미야|三宮|추오구|中央区" },
+      { area: "고베 기타노", pattern: "기타노|北野" },
+      { area: "고베 아리마", pattern: "아리마|有馬" },
+      { area: "고베 항구", pattern: "하버랜드|메리켄|ハーバーランド|メリケン" },
+    ],
+    seasonalFocus: ["고베 루미나리에·항구 야간 이벤트"],
+    sortOrder: 40,
+  },
+];
+
+export const TRAVEL_REGIONS: string[] = seedRegions.map(r => r.name);
 
 export const REGION_BIAS: Record<string, { lat: number; lng: number; radius: number }> = {
   전체: { lat: 34.76, lng: 135.55, radius: 50000 },
-  오사카: { lat: 34.685, lng: 135.502, radius: 22000 },
-  교토: { lat: 35.011, lng: 135.768, radius: 20000 },
-  나라: { lat: 34.685, lng: 135.833, radius: 15000 },
-  고베: { lat: 34.69, lng: 135.195, radius: 20000 },
+  ...Object.fromEntries(
+    seedRegions.map(r => [r.name, { lat: r.centerLat, lng: r.centerLng, radius: r.searchRadius }]),
+  ),
 };
 
 export const seedPlaces: SeedPlace[] = [

@@ -108,6 +108,37 @@ export const travelPlanHistoryTable = pgTable("travel_plan_history", {
   checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export type StoredRegionBounds = {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+};
+
+export type StoredAreaRule = {
+  area: string;
+  pattern: string;
+};
+
+export const travelRegionsTable = pgTable("travel_regions", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  country: text("country").notNull().default("일본"),
+  centerLat: doublePrecision("center_lat").notNull(),
+  centerLng: doublePrecision("center_lng").notNull(),
+  searchRadius: integer("search_radius").notNull().default(25000),
+  bounds: jsonb("bounds").$type<StoredRegionBounds>().notNull(),
+  addressPattern: text("address_pattern"),
+  areaRules: jsonb("area_rules").$type<StoredAreaRule[]>().notNull().default([]),
+  seasonalFocus: jsonb("seasonal_focus").$type<string[]>().notNull().default([]),
+  sortOrder: integer("sort_order").notNull().default(100),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type TravelRegionRow = typeof travelRegionsTable.$inferSelect;
+export type NewTravelRegionRow = typeof travelRegionsTable.$inferInsert;
 export type TravelPlaceRow = typeof travelPlacesTable.$inferSelect;
 export type NewTravelPlaceRow = typeof travelPlacesTable.$inferInsert;
 export type TravelRouteRow = typeof travelRoutesTable.$inferSelect;

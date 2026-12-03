@@ -28,7 +28,7 @@ const KEY = 'ilttan-osaka-input-v2';
 const DEFAULT: TravelInput = { startDate: '', endDate: '', spontaneity: 50, selectedIds: [], requiredIds: [], includeRecommendations: true, excludedIds: [], tripNote: '', activityStart: '09:00', activityEnd: '21:00', preferences: {} };
 const STEPS = ['날짜와 취향', '랜드마크 고르기', '꼭 갈 곳', 'AI 세부 일정'];
 const VIBES = ['야경 위주', '맛집·미식', '감성 카페', '팝업·쇼핑', '여유로운 산책'] as const;
-const REGIONS = ['전체', '오사카', '교토', '나라', '고베'] as const;
+const FALLBACK_REGIONS = ['오사카', '교토', '나라', '고베'];
 const PAGE_SIZE = 12;
 const TINTS = ['bg-[hsl(46_95%_82%)]', 'bg-[hsl(214_80%_90%)]', 'bg-[hsl(46_80%_90%)]', 'bg-[hsl(220_60%_86%)]'];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -463,12 +463,21 @@ export default function PlannerPage() {
 
   const selected = catalog.filter((p) => input.selectedIds.includes(p.id));
   const mood = modeOf(input.spontaneity);
+  const activeRegionNames = useMemo(() => {
+    const fromApi = (catalogQ.data?.regions ?? []).map((r) => r.name);
+    const fromPlaces = catalog.map((p) => p.region).filter((r): r is string => Boolean(r));
+    const merged = Array.from(new Set([...fromApi, ...fromPlaces]));
+    return merged.length ? merged : FALLBACK_REGIONS;
+  }, [catalogQ.data?.regions, catalog]);
+  const regions = useMemo(() => ['전체', ...activeRegionNames], [activeRegionNames]);
+  const primaryRegion = activeRegionNames[0] ?? '오사카';
+  const effectiveRegion = regions.includes(region) ? region : '전체';
   const regionCounts = useMemo(() => {
     const counts: Record<string, number> = { 전체: catalog.length };
-    for (const r of REGIONS.slice(1)) counts[r] = catalog.filter((p) => (p.region ?? '오사카') === r).length;
+    for (const r of activeRegionNames) counts[r] = catalog.filter((p) => (p.region ?? primaryRegion) === r).length;
     return counts;
-  }, [catalog]);
-  const inRegion = region === '전체' ? catalog : catalog.filter((p) => (p.region ?? '오사카') === region);
+  }, [catalog, activeRegionNames, primaryRegion]);
+  const inRegion = effectiveRegion === '전체' ? catalog : catalog.filter((p) => (p.region ?? primaryRegion) === effectiveRegion);
   const cats = ['전체', ...Array.from(new Set(inRegion.map((p) => p.category)))];
   const effectiveCat = cats.includes(cat) ? cat : '전체';
   const shown = effectiveCat === '전체' ? inRegion : inRegion.filter((p) => p.category === effectiveCat);
@@ -657,10 +666,10 @@ export default function PlannerPage() {
                 </form>
 
                 <div className="flex flex-wrap gap-1.5 items-center" role="group" aria-label="지역">
-                  {REGIONS.map((r) => (
-                    <button key={r} type="button" onClick={() => { setRegion(r); setCat('전체'); setVisibleLimit(PAGE_SIZE); }} aria-pressed={region === r} data-testid={`button-region-${r}`}
-                      className={`rounded-full px-3.5 min-h-[34px] text-xs font-bold border transition-colors ${region === r ? 'bg-[hsl(224_55%_13%)] text-white border-[hsl(224_55%_13%)]' : 'bg-white border-[hsl(218_30%_86%)] text-foreground hover:border-primary/50'}`}>
-                      {r} <span className={`ml-0.5 tabular-nums ${region === r ? 'opacity-80' : 'text-muted-foreground'}`}>{regionCounts[r] ?? 0}</span>
+                  {regions.map((r) => (
+                    <button key={r} type="button" onClick={() => { setRegion(r); setCat('전체'); setVisibleLimit(PAGE_SIZE); }} aria-pressed={effectiveRegion === r} data-testid={`button-region-${r}`}
+                      className={`rounded-full px-3.5 min-h-[34px] text-xs font-bold border transition-colors ${effectiveRegion === r ? 'bg-[hsl(224_55%_13%)] text-white border-[hsl(224_55%_13%)]' : 'bg-white border-[hsl(218_30%_86%)] text-foreground hover:border-primary/50'}`}>
+                      {r} <span className={`ml-0.5 tabular-nums ${effectiveRegion === r ? 'opacity-80' : 'text-muted-foreground'}`}>{regionCounts[r] ?? 0}</span>
                     </button>
                   ))}
                   <span className="text-xs ml-auto" data-testid="text-selected-count"><b className="text-primary">{selected.length}곳</b> 선택</span>
@@ -684,7 +693,7 @@ export default function PlannerPage() {
                       <button type="button" onClick={() => setLiveResults(null)} className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1">닫기 <X className="w-3.5 h-3.5" /></button>
                     </div>
                     {liveResults.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">간사이(오사카·교토·나라·고베) 범위에서 일치하는 장소를 찾지 못했어요. 지역명이나 일본어·영문 이름으로 다시 검색해 보세요.</p>
+                      <p className="text-xs text-muted-foreground">지원 지역({activeRegionNames.join('·')}) 범위에서 일치하는 장소를 찾지 못했어요. 지역명이나 현지어·영문 이름으로 다시 검색해 보세요.</p>
                     ) : (
                       <ul className="space-y-2">
                         {liveResults.map((item) => {
@@ -755,7 +764,7 @@ export default function PlannerPage() {
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <p className="font-bold leading-tight">{p.name}</p>
                                       {p.source === 'search' && <Pill tone="blue">직접 추가</Pill>}
-                                      {p.region && p.region !== '오사카' && <Pill tone="warn">{p.region}</Pill>}
+                                      {p.region && p.region !== primaryRegion && <Pill tone="warn">{p.region}</Pill>}
                                     </div>
                                     <p className="text-xs text-muted-foreground mt-0.5">
                                       {p.area} · {p.category}
@@ -835,7 +844,7 @@ export default function PlannerPage() {
                   <div className={`${card} border-dashed p-6 text-center text-sm text-muted-foreground`}>
                     {input.spontaneity === 100
                       ? '고른 곳이 없어요. 오늘의 기분대로 빈 하루를 만들게요.'
-                      : '직접 고른 곳은 없지만, 무계획력에 맞춰 오사카 추천 코스를 자동으로 채워드려요.'}
+                      : '직접 고른 곳은 없지만, 무계획력에 맞춰 추천 코스를 자동으로 채워드려요.'}
                   </div>
                 )}
                 <ul className="space-y-2.5">

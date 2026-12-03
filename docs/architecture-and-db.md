@@ -27,7 +27,7 @@ flowchart LR
 ### 핵심 설계 원칙
 - **Hybrid AI + 결정론적 검증**: AI가 계절·팝업 이벤트, 시간대 흐름, 리뷰 꿀팁을 반영해 초안을 만들고, 서버가 실제 DB `placeId`, Google Routes 도보 시간, 영업시간·휴무를 결정론적으로 검증합니다.
 - **DB 우선 + TTL 재조회**: 외부 API(Google Places, Google Routes, AI 웹 검색, AI 일정 생성) 결과를 모두 PostgreSQL에 저장하고, 저장 시각(`checked_at`) 기준 TTL이 만료된 항목만 다시 조회합니다.
-- **Zero-touch DB 초기화 & Graceful Fallback**: 서버 첫 DB 접근 시 5개 테이블 생성(`CREATE TABLE IF NOT EXISTS`)과 55개 큐레이션 장소 적재를 자동 수행하며, `DATABASE_URL`이 없는 환경에서는 메모리 `Map`으로 fallback 합니다.
+- **Zero-touch DB 초기화 & Graceful Fallback**: 서버 첫 DB 접근 시 6개 테이블 생성(`CREATE TABLE IF NOT EXISTS`)과 초기 지역(4개)·큐레이션 장소(55개) 적재를 자동 수행(테이블이 비어 있을 때만 1회 시딩해 운영 중 DB 변경 보존)하며, `DATABASE_URL`이 없는 환경에서는 메모리 `Map`으로 fallback 합니다.
 - **Serverless + Multi-provider 운영**: 서버 `.env` 키가 만료돼도 재배포 없이 브라우저 `설정` 플로트에서 OpenAI / Gemini / Anthropic 키·모델·effort를 교체해 즉시 호출할 수 있습니다.
 
 ---
@@ -75,7 +75,8 @@ pnpm workspaces + TypeScript 5.9 + Node.js 24 기반입니다.
 │           └── schema/places.ts          # 5개 핵심 테이블 정의
 └── docs/
     ├── ai-prompts.md                     # AI 프롬프트 전체 명세서
-    └── architecture-and-db.md            # 현재 문서
+    ├── architecture-and-db.md            # 현재 문서
+    └── region-expansion-guide.md         # DB 기반 신규 지역 확장 운영 가이드
 ```
 
 ---
@@ -155,6 +156,23 @@ sequenceDiagram
 
 ```mermaid
 erDiagram
+  travel_regions {
+    text id PK
+    text name UK
+    text country
+    double_precision center_lat
+    double_precision center_lng
+    integer search_radius
+    jsonb bounds
+    text address_pattern
+    jsonb area_rules
+    jsonb seasonal_focus
+    integer sort_order
+    boolean is_active
+    timestamptz created_at
+    timestamptz updated_at
+  }
+
   travel_places {
     text id PK
     text source "curated | search"
@@ -225,6 +243,7 @@ erDiagram
     timestamptz checked_at
   }
 
+  travel_regions ||--o{ travel_places : "region (name)"
   travel_places ||--o{ travel_routes : "from_id / to_id"
   travel_places ||--o{ travel_official_cache : "place_id"
 ```
@@ -233,7 +252,8 @@ erDiagram
 
 | 테이블 | Primary Key | 저장 내용 | 유효 기간 (TTL) | 만료 시 동작 |
 | --- | --- | --- | --- | --- |
-| `travel_places` | `id` (`slug` 또는 `g-...`) | 큐레이션 55곳(`오사카` 40 / `교토` 6 / `고베` 5 / `나라` 4) + 사용자 검색 장소, Google 상세/영업시간/리뷰, AI 꿀팁 | Google 정보: 성공 **7일** / 오류 **10분**<br>AI 꿀팁(`ai_tips`): **30일** | 상세 조회·일정 생성 시 Google Places 재조회 / AI 일정 생성 시 리뷰에서 꿀팁 재추출 |
+| `travel_regions` | `id` (`osaka`, `tokyo` 등) | 활성 여행 지역 메타데이터(중심 좌표, 검색 반경, 허용 bounds, 주소·구역 정규식, 계절 포커스, 정렬 순서) | 프로세스 메모리 60초 캐시 | DB 재조회 (신규 지역 추가 시 코드 배포 없이 1분 내 반영) |
+| `travel_places` | `id` (`slug` 또는 `g-...`) | 큐레이션 초기 55곳 + 운영/사용자 검색 추가 장소, Google 상세/영업시간/리뷰, AI 꿀팁 | Google 정보: 성공 **7일** / 오류 **10분**<br>AI 꿀팁(`ai_tips`): **30일** | 상세 조회·일정 생성 시 Google Places 재조회 / AI 일정 생성 시 리뷰에서 꿀팁 재추출 |
 | `travel_routes` | `fromId:toId` | 두 장소 간 Google 도보 거리(`distance_meters`), 소요시간(`duration_seconds`), 지도 경로(`polyline`) | 성공 **7일** / 오류 **5분** | 일정 생성 시 Google Routes API 재조회 |
 | `travel_seasonal_cache` | `YYYY-MM:정렬된지역` | 여행 월·지역별 계절 요약(`season_summary`) 및 팝업·축제·일루미네이션 이벤트(`events`) | **3일** | AI 웹 검색(`searchSeasonalWithAi`) 재실행 |
 | `travel_official_cache` | `placeId:날짜목록` | 공식 사이트 원문 대조 결과(`facts`, `sources`, `bookingUrl`, `warnings`) | **24시간** | 사용자가 공식 정보 확인 요청 시 재검색 |

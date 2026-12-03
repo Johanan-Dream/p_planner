@@ -37,6 +37,7 @@ export * from './travelPlaceSource';
 export * from './travelPlan';
 export * from './travelPlanUnscheduledItem';
 export * from './travelPreference';
+export * from './travelRegion';
 export * from './travelRequest';
 export * from './travelRequestResult';
 export * from './travelReview';

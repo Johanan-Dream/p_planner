@@ -7,10 +7,11 @@ import type {
   TravelPlaceSearchResult,
   TravelDay,
 } from "@workspace/api-zod";
-import type { TravelPlaceRow, StoredHours, StoredReview } from "@workspace/db";
-import { REGION_BIAS } from "./catalog";
+import type { TravelPlaceRow, TravelRegionRow, StoredHours, StoredReview } from "@workspace/db";
 import { hydrateOfficialCache } from "./official";
 import {
+  listActiveRegions,
+  rowToTravelRegion,
   listStoredPlaces,
   getStoredPlace,
   getStoredPlacesByIds,
@@ -60,16 +61,30 @@ function safeError(service: string, error: unknown): string {
   return `${service} 미연동/오류: ${message.slice(0, 350)}. API 활성화·결제·키의 서버 요청 권한을 확인해 주세요.`;
 }
 
-function isInKansai(lat?: number, lng?: number): boolean {
-  return (
-    lat !== undefined &&
-    lng !== undefined &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    lat >= 34.1 &&
-    lat <= 35.4 &&
-    lng >= 134.8 &&
-    lng <= 136.3
+function safeRegex(pattern?: string | null): RegExp | null {
+  if (!pattern) return null;
+  try {
+    return new RegExp(pattern, "i");
+  } catch {
+    return null;
+  }
+}
+
+function isInActiveRegions(
+  lat: number | undefined,
+  lng: number | undefined,
+  regions: TravelRegionRow[],
+): boolean {
+  if (lat === undefined || lng === undefined || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return false;
+  }
+  if (!regions.length) return true;
+  return regions.some(
+    r =>
+      lat >= r.bounds.minLat &&
+      lat <= r.bounds.maxLat &&
+      lng >= r.bounds.minLng &&
+      lng <= r.bounds.maxLng,
   );
 }
 
@@ -84,52 +99,65 @@ function haversineMeters(a: { lat?: number; lng?: number }, b: { lat?: number; l
   return 12742000 * Math.asin(Math.sqrt(h));
 }
 
-function inferRegion(address?: string, lat?: number, lng?: number, fallback = "오사카"): string {
+function computeRegionBias(
+  regionName: string,
+  regions: TravelRegionRow[],
+): { lat: number; lng: number; radius: number } {
+  const matched = regions.find(r => r.name === regionName || r.id === regionName);
+  if (matched) {
+    return {
+      lat: matched.centerLat,
+      lng: matched.centerLng,
+      radius: Math.min(50000, Math.max(1000, matched.searchRadius)),
+    };
+  }
+  if (!regions.length) return { lat: 34.685, lng: 135.502, radius: 50000 };
+  const lat = regions.reduce((sum, r) => sum + r.centerLat, 0) / regions.length;
+  const lng = regions.reduce((sum, r) => sum + r.centerLng, 0) / regions.length;
+  return { lat, lng, radius: 50000 };
+}
+
+function inferRegion(
+  address: string | undefined,
+  lat: number | undefined,
+  lng: number | undefined,
+  regions: TravelRegionRow[],
+  fallback?: string,
+): string {
   const a = address ?? "";
-  if (/교토|京都|Kyoto/i.test(a)) return "교토";
-  if (/나라|奈良|Nara/i.test(a)) return "나라";
-  if (/고베|효고|神戸|兵庫|Kobe|Hyogo/i.test(a)) return "고베";
-  if (/오사카|大阪|Osaka/i.test(a)) return "오사카";
-  if (lat != null && lng != null) {
-    const regions = ["오사카", "교토", "나라", "고베"] as const;
-    let best = fallback;
+  for (const r of regions) {
+    const re = safeRegex(r.addressPattern);
+    if (re && re.test(a)) return r.name;
+  }
+  if (lat != null && lng != null && regions.length) {
+    let best = regions[0].name;
     let bestDist = Infinity;
     for (const r of regions) {
-      const bias = REGION_BIAS[r];
-      const d = haversineMeters({ lat, lng }, bias);
+      const d = haversineMeters({ lat, lng }, { lat: r.centerLat, lng: r.centerLng });
       if (d < bestDist) {
         bestDist = d;
-        best = r;
+        best = r.name;
       }
     }
     return best;
   }
-  return fallback === "전체" ? "오사카" : fallback;
+  if (fallback && fallback !== "전체") return fallback;
+  return regions[0]?.name ?? "오사카";
 }
 
-function inferArea(address?: string, region = "오사카"): string {
+function inferArea(
+  address: string | undefined,
+  regionName: string,
+  regions: TravelRegionRow[],
+): string {
   const a = address ?? "";
-  const checks: [RegExp, string][] = [
-    [/도톤보리|난바|道頓堀|難波|Namba|Dotonbori/i, "난바"],
-    [/신사이바시|호리에|아메리카무라|心斎橋|堀江|Shinsaibashi/i, "신사이바시"],
-    [/우메다|키타구|기타구|梅田|北区|Umeda|나카노시마|中之島/i, "우메다"],
-    [/나카자키|中崎|텐진바시|天神橋/i, "나카자키초"],
-    [/오사카성|大阪城|주오구|中央区|쓰루하시|鶴橋/i, "오사카성"],
-    [/텐노지|신세카이|아베노|天王寺|新世界|阿倍野|나니와|浪速/i, "텐노지·신세카이"],
-    [/유니버설|고노하나|미나토구|此花|港区|덴포잔|天保山/i, "베이 에어리어"],
-    [/히가시야마|東山|기요미즈|清水/i, "교토 히가시야마"],
-    [/기온|祇園/i, "교토 기온"],
-    [/아라시야마|嵐山|우쿄구|右京区/i, "교토 아라시야마"],
-    [/후시미|伏見/i, "교토 남부"],
-    [/산노미야|三宮|추오구|中央区/i, "고베 산노미야"],
-    [/기타노|北野/i, "고베 기타노"],
-    [/아리마|有馬/i, "고베 아리마"],
-    [/나라마치|ならまち/i, "나라마치"],
-  ];
-  for (const [re, label] of checks) {
-    if (re.test(a)) return label;
+  const target = regions.find(r => r.name === regionName);
+  const rules = target?.areaRules ?? regions.flatMap(r => r.areaRules ?? []);
+  for (const rule of rules) {
+    const re = safeRegex(rule.pattern);
+    if (re && re.test(a)) return rule.area;
   }
-  return region;
+  return regionName;
 }
 
 function inferCategory(types: string[] = [], primaryType = "", name = ""): string {
@@ -285,7 +313,8 @@ export async function enrichRow(
 
   const job = (async () => {
     const checkedAt = new Date();
-    const bias = REGION_BIAS[row.region] ?? REGION_BIAS["오사카"];
+    const activeRegions = await listActiveRegions();
+    const bias = computeRegionBias(row.region, activeRegions);
     try {
       const d = await googleJson(
         "https://places.googleapis.com/v1/places:searchText",
@@ -303,8 +332,9 @@ export async function enrichRow(
         PLACE_FIELD_MASK,
       );
       const p = d.places?.[0];
-      if (!p?.id || !p.location || !isInKansai(p.location.latitude, p.location.longitude)) {
-        throw new Error("간사이(오사카·교토·나라·고베) 내 일치 장소를 확인하지 못함");
+      if (!p?.id || !p.location || !isInActiveRegions(p.location.latitude, p.location.longitude, activeRegions)) {
+        const regionNames = activeRegions.map(r => r.name).join("·") || "지원 지역";
+        throw new Error(`지원 지역(${regionNames}) 내 일치 장소를 확인하지 못함`);
       }
       const photoName = p.photos?.[0]?.name ?? null;
       if (photoName) photoNames.set(row.id, photoName);
@@ -418,8 +448,10 @@ export async function getCatalog(): Promise<TravelCatalog> {
       : `${enrichedCount}/${rows.length}곳 Google 정보 캐시 완료. 운영시간은 Google 제공 정보이며 여행일 임시 휴무는 별도 확인 필요.`,
   );
 
+  const activeRegions = await listActiveRegions();
   return {
     places: rows.map(rowToTravelPlace),
+    regions: activeRegions.map(rowToTravelRegion),
     checkedAt,
     services: serviceSnapshot(),
   };
@@ -449,8 +481,10 @@ export async function searchGooglePlaces(
   region = "전체",
 ): Promise<TravelPlaceSearchResponse> {
   const trimmed = query.trim();
-  const normalizedRegion = region in REGION_BIAS ? region : "전체";
-  const bias = REGION_BIAS[normalizedRegion];
+  const activeRegions = await listActiveRegions();
+  const matchedRegion = activeRegions.find(r => r.name === region || r.id === region);
+  const normalizedRegion = matchedRegion ? matchedRegion.name : "전체";
+  const bias = computeRegionBias(normalizedRegion, activeRegions);
   const textQuery =
     normalizedRegion !== "전체" && !trimmed.includes(normalizedRegion)
       ? `${trimmed} ${normalizedRegion}`
@@ -478,11 +512,11 @@ export async function searchGooglePlaces(
     if (!p?.id || !p.displayName?.text) continue;
     const lat = p.location?.latitude;
     const lng = p.location?.longitude;
-    if (!isInKansai(lat, lng)) continue;
+    if (!isInActiveRegions(lat, lng, activeRegions)) continue;
 
     const existing = await findStoredPlaceByGoogleId(p.id);
-    const inferredRegion = inferRegion(p.formattedAddress, lat, lng, normalizedRegion);
-    const inferredArea = inferArea(p.formattedAddress, inferredRegion);
+    const inferredRegion = inferRegion(p.formattedAddress, lat, lng, activeRegions, normalizedRegion);
+    const inferredArea = inferArea(p.formattedAddress, inferredRegion, activeRegions);
     const inferredCategory = inferCategory(p.types, p.primaryType, p.displayName.text);
     const photoName = p.photos?.[0]?.name;
     const photoAuthors = photoName

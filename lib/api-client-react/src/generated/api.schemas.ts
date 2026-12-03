@@ -283,8 +283,19 @@ export interface TravelCustomPlaceInput {
   photoAuthors?: string[];
 }
 
+export interface TravelRegion {
+  id: string;
+  name: string;
+  country: string;
+  centerLat: number;
+  centerLng: number;
+  searchRadius: number;
+  sortOrder: number;
+}
+
 export interface TravelCatalog {
   places: TravelPlace[];
+  regions?: TravelRegion[];
   services: TravelService[];
   checkedAt: string;
 }

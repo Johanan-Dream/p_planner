@@ -1,19 +1,22 @@
 import { createHash } from "node:crypto";
-import { eq, desc, inArray } from "drizzle-orm";
+import { eq, asc, desc, inArray } from "drizzle-orm";
 import {
   db,
   pool,
+  travelRegionsTable,
   travelPlacesTable,
   travelRoutesTable,
   travelSeasonalCacheTable,
   travelOfficialCacheTable,
   travelPlanHistoryTable,
+  type TravelRegionRow,
   type TravelPlaceRow,
   type StoredHours,
   type StoredReview,
   type StoredSeasonalEvent,
 } from "@workspace/db";
 import type {
+  TravelRegion,
   TravelPlace,
   TravelLeg,
   TravelCustomPlaceInput,
@@ -22,7 +25,7 @@ import type {
   TravelInput,
   TravelSeasonalEvent,
 } from "@workspace/api-zod";
-import { seedPlaces, type SeedPlace } from "./catalog";
+import { seedRegions, seedPlaces, type SeedRegion, type SeedPlace } from "./catalog";
 import { attachOfficial } from "./official";
 
 const ROUTE_TTL_OK = 7 * 24 * 3_600_000;
@@ -34,10 +37,32 @@ export const PLAN_CACHE_TTL = 24 * 3_600_000;
 
 let tablesReady = false;
 let tablesInitializing: Promise<void> | undefined;
+let regionsSeeded = false;
+let regionsSeeding: Promise<void> | undefined;
+let regionsCache: { rows: TravelRegionRow[]; expiresAt: number } | undefined;
 let seedsSynced = false;
 let seedsSyncing: Promise<void> | undefined;
 
+const REGIONS_CACHE_TTL = 60_000;
+
 const BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS "travel_regions" (
+  "id" text PRIMARY KEY NOT NULL,
+  "name" text NOT NULL UNIQUE,
+  "country" text DEFAULT '일본' NOT NULL,
+  "center_lat" double precision NOT NULL,
+  "center_lng" double precision NOT NULL,
+  "search_radius" integer DEFAULT 25000 NOT NULL,
+  "bounds" jsonb NOT NULL,
+  "address_pattern" text,
+  "area_rules" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "seasonal_focus" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "sort_order" integer DEFAULT 100 NOT NULL,
+  "is_active" boolean DEFAULT true NOT NULL,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS "travel_places" (
   "id" text PRIMARY KEY NOT NULL,
   "source" text DEFAULT 'curated' NOT NULL,
@@ -127,11 +152,113 @@ export async function ensureTables(): Promise<void> {
 }
 
 // Fallback in-memory stores used only when DATABASE_URL is not configured.
+const memRegions = new Map<string, TravelRegionRow>();
 const memPlaces = new Map<string, TravelPlaceRow>();
 const memRoutes = new Map<string, { leg: TravelLeg; checkedAt: number }>();
 const memSeasonal = new Map<string, { seasonSummary: string; events: TravelSeasonalEvent[]; checkedAt: number }>();
 const memOfficial = new Map<string, { placeId: string; result: TravelOfficialResult; checkedAt: number }>();
 const memPlans = new Map<string, { plan: TravelPlan; checkedAt: number }>();
+
+function seedRegionToRow(seed: SeedRegion): TravelRegionRow {
+  const now = new Date();
+  return {
+    id: seed.id,
+    name: seed.name,
+    country: seed.country,
+    centerLat: seed.centerLat,
+    centerLng: seed.centerLng,
+    searchRadius: seed.searchRadius,
+    bounds: seed.bounds,
+    addressPattern: seed.addressPattern,
+    areaRules: seed.areaRules,
+    seasonalFocus: seed.seasonalFocus,
+    sortOrder: seed.sortOrder,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function rowToTravelRegion(row: TravelRegionRow): TravelRegion {
+  return {
+    id: row.id,
+    name: row.name,
+    country: row.country,
+    centerLat: row.centerLat,
+    centerLng: row.centerLng,
+    searchRadius: row.searchRadius,
+    sortOrder: row.sortOrder,
+  };
+}
+
+export async function ensureInitialRegions(): Promise<void> {
+  if (regionsSeeded) return;
+  if (regionsSeeding) {
+    await regionsSeeding;
+    return;
+  }
+  regionsSeeding = (async () => {
+    if (!db) {
+      if (memRegions.size === 0) {
+        for (const seed of seedRegions) memRegions.set(seed.id, seedRegionToRow(seed));
+      }
+      regionsSeeded = true;
+      return;
+    }
+    await ensureTables();
+    const existing = await db.select({ id: travelRegionsTable.id }).from(travelRegionsTable).limit(1);
+    if (existing.length === 0) {
+      const now = new Date();
+      for (const seed of seedRegions) {
+        await db
+          .insert(travelRegionsTable)
+          .values({
+            id: seed.id,
+            name: seed.name,
+            country: seed.country,
+            centerLat: seed.centerLat,
+            centerLng: seed.centerLng,
+            searchRadius: seed.searchRadius,
+            bounds: seed.bounds,
+            addressPattern: seed.addressPattern,
+            areaRules: seed.areaRules,
+            seasonalFocus: seed.seasonalFocus,
+            sortOrder: seed.sortOrder,
+            isActive: true,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing();
+      }
+    }
+    regionsSeeded = true;
+  })();
+  try {
+    await regionsSeeding;
+  } finally {
+    regionsSeeding = undefined;
+  }
+}
+
+export async function listActiveRegions(bypassCache = false): Promise<TravelRegionRow[]> {
+  await ensureInitialRegions();
+  if (!db) {
+    return [...memRegions.values()]
+      .filter(r => r.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  }
+  const now = Date.now();
+  if (!bypassCache && regionsCache && regionsCache.expiresAt > now) {
+    return regionsCache.rows;
+  }
+  const rows = await db
+    .select()
+    .from(travelRegionsTable)
+    .where(eq(travelRegionsTable.isActive, true))
+    .orderBy(asc(travelRegionsTable.sortOrder), asc(travelRegionsTable.name));
+  regionsCache = { rows, expiresAt: now + REGIONS_CACHE_TTL };
+  return rows;
+}
 
 function seedToRow(seed: SeedPlace): TravelPlaceRow {
   const now = new Date();
@@ -214,34 +341,23 @@ export async function ensureCuratedSeeds(): Promise<void> {
   }
   seedsSyncing = (async () => {
     if (!db) {
-      for (const seed of seedPlaces) {
-        if (!memPlaces.has(seed.id)) memPlaces.set(seed.id, seedToRow(seed));
+      if (memPlaces.size === 0) {
+        for (const seed of seedPlaces) memPlaces.set(seed.id, seedToRow(seed));
       }
       seedsSynced = true;
       return;
     }
     await ensureTables();
-    const now = new Date();
-    for (const seed of seedPlaces) {
-      await db
-        .insert(travelPlacesTable)
-        .values({
-          id: seed.id,
-          source: "curated",
-          region: seed.region,
-          area: seed.area,
-          category: seed.category,
-          name: seed.name,
-          description: seed.description,
-          searchQuery: seed.search,
-          tags: seed.tags,
-          defaultStayMinutes: seed.defaultStayMinutes,
-          mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(seed.search)}`,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: travelPlacesTable.id,
-          set: {
+    // Seed initial curated places only when travel_places is empty so DB edits are preserved.
+    const existing = await db.select({ id: travelPlacesTable.id }).from(travelPlacesTable).limit(1);
+    if (existing.length === 0) {
+      const now = new Date();
+      for (const seed of seedPlaces) {
+        await db
+          .insert(travelPlacesTable)
+          .values({
+            id: seed.id,
+            source: "curated",
             region: seed.region,
             area: seed.area,
             category: seed.category,
@@ -250,9 +366,11 @@ export async function ensureCuratedSeeds(): Promise<void> {
             searchQuery: seed.search,
             tags: seed.tags,
             defaultStayMinutes: seed.defaultStayMinutes,
+            mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(seed.search)}`,
             updatedAt: now,
-          },
-        });
+          })
+          .onConflictDoNothing();
+      }
     }
     seedsSynced = true;
   })();
