@@ -359,7 +359,7 @@ export async function enrichAllPlaces(force = false): Promise<{ total: number; o
 }
 
 function triggerBackgroundEnrichment(rows: TravelPlaceRow[]) {
-  if (bgEnrichRunning || !process.env.GOOGLE_MAP_KEY) return;
+  if (process.env.VERCEL || bgEnrichRunning || !process.env.GOOGLE_MAP_KEY) return;
   const stale = rows.filter(r => !isRowFresh(r));
   if (!stale.length) return;
   bgEnrichRunning = true;
@@ -390,7 +390,7 @@ export async function getCatalog(): Promise<TravelCatalog> {
     "PostgreSQL",
     dbInfo.ok ? "connected" : "disabled",
     dbInfo.ok
-      ? `로컬 DB 연결됨 · 총 ${dbInfo.count}곳 저장 (Google 보강 ${dbInfo.enriched}곳 · 직접 추가 ${dbInfo.custom}곳)`
+      ? `PostgreSQL 연결됨 · 총 ${dbInfo.count}곳 저장 (Google 보강 ${dbInfo.enriched}곳 · 직접 추가 ${dbInfo.custom}곳)`
       : "DATABASE_URL 미설정 · 메모리 모드로 동작 중",
   );
 
